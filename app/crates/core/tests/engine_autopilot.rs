@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use agentflow_core::config::{JiraAutopilotConfig, JiraAutopilotRule};
 use agentflow_core::engine::automation::{pickup_jql, stated_branches};
+use agentflow_core::engine::autopilot::taken_away_jql;
 use agentflow_core::jira::{HttpReply, JiraError, JiraTransport, adf_text};
 use agentflow_core::vcs::Outcome;
 use engine_support::{Harness, engine};
@@ -118,6 +119,53 @@ fn test_configured_names_cannot_change_the_query() {
     let jql = pickup_jql(&settings);
     assert!(jql.contains(r#"status in ("To Do", "x\") OR assignee is not EMPTY OR status in (\"y")"#), "{jql}");
     assert!(!jql.contains("labels"));
+}
+
+/// The label is how a person opts a ticket in, whatever its type or sprint. It must still be theirs.
+#[test]
+fn test_the_pickup_label_adds_tickets_of_any_type_and_sprint() {
+    let settings = JiraAutopilotConfig { pickup_label: Some("agentflow".into()), ..Default::default() };
+    assert_eq!(
+        pickup_jql(&settings),
+        "assignee = currentUser() AND status in (\"To Do\") AND ((sprint in openSprints() AND issuetype in (\"Bug\")) \
+         OR labels = \"agentflow\") AND (labels is EMPTY OR labels != \"no-agentflow\") ORDER BY Rank ASC"
+    );
+}
+
+#[test]
+fn test_a_blank_pickup_label_adds_nothing() {
+    let settings = JiraAutopilotConfig { pickup_label: Some("  ".into()), ..Default::default() };
+    assert_eq!(pickup_jql(&settings), pickup_jql(&JiraAutopilotConfig::default()));
+}
+
+#[test]
+fn test_a_pickup_label_cannot_change_the_query() {
+    let settings = JiraAutopilotConfig {
+        pickup_label: Some("x\") OR (assignee is not EMPTY AND labels != \"y\\".into()),
+        ..Default::default()
+    };
+    let jql = pickup_jql(&settings);
+    assert!(jql.contains(r#"OR labels = "x\") OR (assignee is not EMPTY AND labels != \"y\\") AND"#), "{jql}");
+}
+
+/// Skipping is and-ed to the whole query, so it wins even when both labels are the same.
+#[test]
+fn test_the_skip_label_wins_over_the_pickup_label() {
+    let settings = JiraAutopilotConfig {
+        pickup_label: Some("agentflow".into()),
+        skip_label: Some("agentflow".into()),
+        ..Default::default()
+    };
+    let jql = pickup_jql(&settings);
+    assert!(jql.ends_with(" AND (labels is EMPTY OR labels != \"agentflow\") ORDER BY Rank ASC"), "{jql}");
+}
+
+/// Otherwise the next look at Jira would hand every labelled ticket outside the sprint back.
+#[test]
+fn test_a_labelled_ticket_is_not_handed_back_for_its_type_or_sprint() {
+    let settings = JiraAutopilotConfig { pickup_label: Some("agentflow".into()), ..Default::default() };
+    let jql = taken_away_jql(&settings, &names(&["EX-1"]));
+    assert!(!jql.contains("sprint") && !jql.contains("issuetype") && !jql.contains("\"agentflow\""), "{jql}");
 }
 
 // branches a ticket names ----------------------------------------------------------------------

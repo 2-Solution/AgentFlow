@@ -483,6 +483,10 @@ pub struct JiraAutopilotConfig {
     pub statuses: Vec<String>,
     #[serde(alias = "issue_types")]
     pub issue_types: Vec<String>,
+    /// Tickets with this label are picked up whatever their type and sprint; null or empty = no such
+    /// label. They must still be assigned to the user and in one of `statuses`.
+    #[serde(alias = "pickup_label")]
+    pub pickup_label: Option<String>,
     /// Tickets with this label are left alone; null or empty = no such label.
     #[serde(alias = "skip_label")]
     pub skip_label: Option<String>,
@@ -498,6 +502,7 @@ impl Default for JiraAutopilotConfig {
             ask_reporter: false,
             statuses: vec!["To Do".into()],
             issue_types: vec!["Bug".into()],
+            pickup_label: None,
             skip_label: Some("no-agentflow".into()),
             rules: Vec::new(),
         }

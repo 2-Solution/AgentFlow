@@ -8,6 +8,12 @@ tested. The frontend and Python package versions are independent of desktop vers
 Each version has a local annotated `v<version>` Git tag at the source checkpoint
 shown below. Tags must be pushed separately to share them with other checkouts.
 
+## Unreleased
+
+- `jira.autopilot.pickupLabel`: Jira autopilot also picks up any ticket of yours with this label, whatever its type and
+  also outside a sprint. Off by default. `skipLabel` still wins.
+- 1.2.11 and earlier refuse a `config.json` that contains `jira.autopilot.pickupLabel`.
+
 ## 1.2.11 - 2026-12-23
 
 Source: the version commit tagged `v1.2.11` on `main`.

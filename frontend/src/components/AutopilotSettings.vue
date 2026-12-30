@@ -41,8 +41,8 @@ onMounted(() => run(api.autopilotStatus));
 <template>
     <div v-if="store.config?.jira.enabled" class="panel">
         <h3>Jira autopilot</h3>
-        <p class="small muted">While the desktop app is open, autopilot starts tasks for the matching bugs in your
-            current sprint<template v-if="status">, up to {{ status.limit }} at a time</template>. Nobody
+        <p class="small muted">While the desktop app is open, autopilot starts tasks for the matching tickets
+            assigned to you<template v-if="status">, up to {{ status.limit }} at a time</template>. Nobody
             reviews the requirements: the Architect asks you in AgentFlow when something is unclear, then the work
             continues. Its agents have no Jira, Confluence or other connected services.</p>
         <label class="choice"><input type="checkbox" :checked="status?.enabled" :disabled="busy || !status"

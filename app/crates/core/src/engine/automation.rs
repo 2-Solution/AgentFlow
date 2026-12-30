@@ -62,11 +62,16 @@ pub(super) fn jql_list(names: &[String]) -> String {
 
 /// The JQL for the tickets autopilot picks up. Status, type and label names are quoted.
 pub fn pickup_jql(settings: &JiraAutopilotConfig) -> String {
-    let mut jql = format!(
-        "assignee = currentUser() AND sprint in openSprints() AND status in ({}) AND issuetype in ({})",
-        jql_list(&settings.statuses),
-        jql_list(&settings.issue_types)
-    );
+    let (statuses, types) = (jql_list(&settings.statuses), jql_list(&settings.issue_types));
+    let mut jql = match quoted_label(&settings.pickup_label) {
+        None => format!(
+            "assignee = currentUser() AND sprint in openSprints() AND status in ({statuses}) AND issuetype in ({types})"
+        ),
+        Some(label) => format!(
+            "assignee = currentUser() AND status in ({statuses}) AND ((sprint in openSprints() AND issuetype in \
+             ({types})) OR labels = {label})"
+        ),
+    };
     if let Some(label) = skip_label(settings) {
         // `labels != x` alone would leave out tickets with no labels at all.
         jql.push_str(&format!(" AND (labels is EMPTY OR labels != {label})"));
@@ -76,7 +81,11 @@ pub fn pickup_jql(settings: &JiraAutopilotConfig) -> String {
 
 /// The quoted name of the label that keeps autopilot away, when there is one.
 pub(super) fn skip_label(settings: &JiraAutopilotConfig) -> Option<String> {
-    settings.skip_label.clone().filter(|label| !label.trim().is_empty()).map(|label| jql_list(&[label]))
+    quoted_label(&settings.skip_label)
+}
+
+fn quoted_label(label: &Option<String>) -> Option<String> {
+    label.clone().filter(|label| !label.trim().is_empty()).map(|label| jql_list(&[label]))
 }
 
 /// Each word of `text` that could be a branch name, and whether the word "branch" is next to it.

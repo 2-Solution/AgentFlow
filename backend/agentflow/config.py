@@ -230,6 +230,9 @@ class JiraAutopilotConfig(_Model):
     ask_reporter: bool = Field(False, alias="askReporter")
     statuses: list[str] = Field(default_factory=lambda: ["To Do"])
     issue_types: list[str] = Field(default_factory=lambda: ["Bug"], alias="issueTypes")
+    # Tickets with this label are picked up whatever their type and sprint; null or empty = no such
+    # label. They must still be assigned to the user and in one of `statuses`.
+    pickup_label: str | None = Field(None, alias="pickupLabel")
     # Tickets with this label are left alone; null or empty = no such label.
     skip_label: str | None = Field("no-agentflow", alias="skipLabel")
     # Checked in order; the first match wins.

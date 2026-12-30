@@ -145,7 +145,8 @@ UI or to any harness.
 
 ### Jira autopilot (desktop app only)
 
-Autopilot starts tasks for the bugs assigned to you in the current sprint. They have no requirements approval: the
+Autopilot starts tasks for the bugs assigned to you in the current sprint, and for any ticket of yours with a
+[label you choose](#which-tickets). They have no requirements approval: the
 Architect asks when something is unclear, and the work continues once that is answered. Final approval is yours, and you open the pull request, unless you also turn on
 [draft pull requests](#draft-pull-requests). It is off until you turn it on in **Settings → Jira autopilot**, and it
 only works while the desktop app is open.
@@ -228,6 +229,8 @@ Nobody checks a ticket before its agents run, so they work with less access, for
   with `--mcp-config` in its `args`, and a task set to one later fails to start that stage. The Python web backend
   can't limit its agents either, so it refuses to start them.
 
+#### Which tickets
+
 It looks for tickets assigned to you in an open sprint. The rest is set in `config.json`:
 
 ```json
@@ -237,6 +240,7 @@ It looks for tickets assigned to you in an open sprint. The rest is set in `conf
   "draftPullRequests": false,
   "statuses": ["To Do"],
   "issueTypes": ["Bug"],
+  "pickupLabel": null,
   "skipLabel": "no-agentflow",
   "rules": [
     { "epic": "Customer Portal", "projects": ["portal", "shared-api"] },
@@ -245,7 +249,11 @@ It looks for tickets assigned to you in an open sprint. The rest is set in `conf
 }
 ```
 
-- `skipLabel`: tickets with this label are left alone. `null` turns it off.
+- `pickupLabel`: a ticket with this label is picked up whatever its type, and also outside a sprint. It must still be
+  assigned to you and in one of `statuses`. `null` turns it off. The label does not say where the work goes: the ticket
+  still needs a rule or a branch name, as below. The parent of a sub-task is a story, not an epic, so a rule matches it
+  only if the story's name contains the rule's `epic` text.
+- `skipLabel`: tickets with this label are left alone, also when they have the `pickupLabel`. `null` turns it off.
 - `rules`: the first rule whose `epic` text is part of the ticket's epic name is used, ignoring case. `projects` are
   AgentFlow project slugs (the end of the project's address in AgentFlow). The first is where the work belongs; any
   others are repositories the ticket may also need to change.
@@ -257,8 +265,8 @@ It looks for tickets assigned to you in an open sprint. The rest is set in `conf
 - **Anything unclear** is not started. **Check now** says what is missing.
 
 Epic names come from Jira Cloud's parent field, so on Server/Data Center rules don't match. AgentFlow 1.2.8 and
-earlier refuse a `config.json` that contains `autopilot`, 1.2.9 refuses `draftPullRequests` in it, and 1.2.10
-and earlier refuse `askReporter`: remove it before going back to one.
+earlier refuse a `config.json` that contains `autopilot`, 1.2.9 refuses `draftPullRequests` in it, 1.2.10
+and earlier refuse `askReporter`, and 1.2.11 and earlier refuse `pickupLabel`: remove them before going back to one.
 
 ### Where the token is kept
 

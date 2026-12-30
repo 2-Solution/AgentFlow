@@ -71,6 +71,7 @@
       "draftPullRequests": false,
       "statuses": ["To Do"],
       "issueTypes": ["Bug"],
+      "pickupLabel": null,
       "skipLabel": "no-agentflow",
       "rules": []
     }

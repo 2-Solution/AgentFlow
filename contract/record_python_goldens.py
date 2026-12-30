@@ -60,7 +60,7 @@ CONFIG_CASES: list[tuple[str, object]] = [
         "~/other": {}}}}),
     ("automatic-retries", {"workflow": {"maxAutomaticRetries": 3}}),
     ("jira-autopilot", {"jira": {"autopilot": {"draftPullRequests": True, "askReporter": True,
-        "statuses": ["To Do", "Ready"], "issueTypes": ["Bug", "Task"], "skipLabel": None,
+        "statuses": ["To Do", "Ready"], "issueTypes": ["Bug", "Task"], "pickupLabel": "agentflow", "skipLabel": None,
         "rules": [{"epic": "Billing", "projects": ["billing", "shared-api"], "baseBranch": "release/next"},
                   {"epic": "Accounts", "projects": ["accounts"]}]}}}),
     # Rejected by Python.

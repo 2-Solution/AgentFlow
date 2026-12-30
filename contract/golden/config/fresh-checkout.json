@@ -80,6 +80,7 @@
       "issueTypes": [
         "Bug"
       ],
+      "pickupLabel": null,
       "skipLabel": "no-agentflow",
       "rules": []
     }

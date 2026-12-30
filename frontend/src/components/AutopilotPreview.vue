@@ -28,7 +28,7 @@ const SOURCE = { ticket: 'named in the ticket', rule: 'from the rule', default: 
     <div>
         <h4>What it would pick up</h4>
         <p class="small muted">Lists the matching tickets and where autopilot would do the work. It only reads. Set the
-            statuses, ticket types and rules in <span class="mono">jira.autopilot</span> in config.json, then reload
+            statuses, ticket types, labels and rules in <span class="mono">jira.autopilot</span> in config.json, then reload
             the configuration.</p>
         <button type="button" :disabled="busy" @click="check">{{ busy ? 'Checking Jira…' : 'Check now' }}</button>
         <p v-if="error" class="alert error" role="alert">{{ error }}</p>
