@@ -30,6 +30,7 @@
     "maxAutomaticRetries": 0,
     "usdToNzdRate": 1.65,
     "verificationCommands": [],
+    "projectVerificationCommands": {},
     "maxReviewIterations": 5,
     "maxRequirementsRevisions": 3,
     "defaultExecutionMode": "manual",

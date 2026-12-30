@@ -14,7 +14,10 @@ shown below. Tags must be pushed separately to share them with other checkouts.
   also outside a sprint. Off by default. `skipLabel` still wins.
 - `jira.autopilot.maxTasks`: how many autopilot tasks work at once, 1 to 10 (2 by default). Settings warns when it is
   higher than `workflow.maxConcurrentAgents`.
-- 1.2.11 and earlier refuse a `config.json` that contains `pickupLabel` or `maxTasks` in `jira.autopilot`.
+- `workflow.projectVerificationCommands`: verification commands for one project, by slug, instead of
+  `workflow.verificationCommands`. Both backends use it.
+- 1.2.11 and earlier refuse a `config.json` that contains `workflow.projectVerificationCommands`, or `pickupLabel` or
+  `maxTasks` in `jira.autopilot`.
 
 ## 1.2.11 - 2026-12-23
 

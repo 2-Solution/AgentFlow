@@ -41,6 +41,7 @@ CONFIG_CASES: list[tuple[str, object]] = [
     ("full-workflow", {"workflow": {
         "implementationMode": "parallel", "maxConcurrentAgents": 32, "usdToNzdRate": 1.7,
         "verificationCommands": [["pytest", "-q"], ["npm", "test"]], "maxReviewIterations": 50,
+        "projectVerificationCommands": {"billing": [["dotnet", "test"]], "docs": []},
         "defaultExecutionMode": "approval_required", "commitCheckpoints": False,
         "costControls": {"taskBudgetUsd": 2.5, "dailyBudgetUsd": 10, "copilotRoles": ["implementer"],
                          "requireMeteredApproval": True}}}),
@@ -83,6 +84,9 @@ CONFIG_CASES: list[tuple[str, object]] = [
     ("reject-budget-zero", {"workflow": {"costControls": {"taskBudgetUsd": 0}}}),
     ("reject-empty-argv", {"workflow": {"verificationCommands": [[]]}}),
     ("reject-blank-argv-part", {"workflow": {"verificationCommands": [["pytest", " "]]}}),
+    ("reject-project-empty-argv", {"workflow": {"projectVerificationCommands": {"billing": [[]]}}}),
+    ("reject-project-blank-argv-part", {"workflow": {"projectVerificationCommands": {"billing": [["pytest", " "]]}}}),
+    ("reject-project-commands-not-a-list", {"workflow": {"projectVerificationCommands": {"billing": "pytest"}}}),
     ("reject-literal", {"workflow": {"implementationMode": "serial"}}),
     ("reject-reasoning", {"agents": {"architect": {"harness": "claude", "reasoning": "max"}}}),
     ("reject-slack-user", {"slack": {"userId": "rob"}}),

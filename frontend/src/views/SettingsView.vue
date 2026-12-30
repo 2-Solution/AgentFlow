@@ -55,6 +55,9 @@ async function saveDefaultRepository() {
   }
 }
 
+const projectCommands = computed(() =>
+  (store.config?.workflow.projectVerificationCommands ?? {}) as Record<string, string[][]>)
+
 const exchangeRateInput = ref('')
 const savingExchangeRate = ref(false)
 const exchangeRateError = ref<string | null>(null)
@@ -167,6 +170,9 @@ const roleLabels: Record<string, string> = {
           <dt>Global agent limit</dt><dd>{{ store.config.workflow.maxConcurrentAgents }}</dd>
           <dt>Automatic retries</dt><dd>{{ store.config.workflow.maxAutomaticRetries ? `up to ${store.config.workflow.maxAutomaticRetries} in a row after a harness exit` : 'off (set workflow.maxAutomaticRetries)' }}</dd>
           <dt>Verification commands</dt><dd>{{ store.config.workflow.verificationCommands }}</dd>
+          <template v-for="(commands, slug) in projectCommands" :key="slug">
+            <dt>For project {{ slug }}</dt><dd>{{ commands }}</dd>
+          </template>
           <dt>Default execution mode</dt><dd>{{ store.config.workflow.defaultExecutionMode }}</dd>
           <dt>Requirements approval</dt><dd>{{ store.config.workflow.requireRequirementsApproval ? 'required' : 'automatic' }}</dd>
           <dt>Final approval</dt><dd>{{ store.config.workflow.requireFinalApproval ? 'required' : 'automatic' }}</dd>

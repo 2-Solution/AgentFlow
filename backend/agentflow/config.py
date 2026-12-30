@@ -171,6 +171,10 @@ class WorkflowConfig(_Model):
     # meant to be bumped by hand from Settings when it does.
     usd_to_nzd_rate: float = Field(1.65, alias="usdToNzdRate", gt=0, allow_inf_nan=False)
     verification_commands: list[list[str]] = Field(default_factory=list, alias="verificationCommands")
+    # By project slug: used for that project's tasks instead of verification_commands. An empty list
+    # means none.
+    project_verification_commands: dict[str, list[list[str]]] = Field(
+        default_factory=dict, alias="projectVerificationCommands")
 
     @field_validator("verification_commands")
     @classmethod
@@ -178,6 +182,14 @@ class WorkflowConfig(_Model):
         if any(not argv or any(not part.strip() or "\x00" in part for part in argv) for argv in commands):
             raise ValueError("Verification commands must contain nonempty argv arrays")
         return commands
+
+    @field_validator("project_verification_commands")
+    @classmethod
+    def valid_project_commands(cls, projects):
+        for commands in projects.values():
+            cls.valid_commands(commands)
+        return projects
+
     max_review_iterations: int = Field(5, alias="maxReviewIterations", ge=1, le=50)
     max_requirements_revisions: int = Field(3, alias="maxRequirementsRevisions", ge=1, le=50)
     default_execution_mode: ExecutionMode = Field("manual", alias="defaultExecutionMode")

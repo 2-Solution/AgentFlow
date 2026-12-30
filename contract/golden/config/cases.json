@@ -34,6 +34,7 @@
         "maxAutomaticRetries": 0,
         "usdToNzdRate": 1.65,
         "verificationCommands": [],
+        "projectVerificationCommands": {},
         "maxReviewIterations": 5,
         "maxRequirementsRevisions": 3,
         "defaultExecutionMode": "manual",
@@ -266,6 +267,7 @@
         "maxConcurrentAgents": 4,
         "maxAutomaticRetries": 0,
         "verificationCommands": [],
+        "projectVerificationCommands": {},
         "maxReviewIterations": 5,
         "maxRequirementsRevisions": 3,
         "defaultExecutionMode": "manual",
@@ -515,6 +517,7 @@
         "maxAutomaticRetries": 0,
         "usdToNzdRate": 1.65,
         "verificationCommands": [],
+        "projectVerificationCommands": {},
         "maxReviewIterations": 5,
         "maxRequirementsRevisions": 3,
         "defaultExecutionMode": "manual",
@@ -802,6 +805,7 @@
         "maxAutomaticRetries": 0,
         "usdToNzdRate": 1.65,
         "verificationCommands": [],
+        "projectVerificationCommands": {},
         "maxReviewIterations": 5,
         "maxRequirementsRevisions": 3,
         "defaultExecutionMode": "manual",
@@ -1045,6 +1049,7 @@
         "maxAutomaticRetries": 0,
         "usdToNzdRate": 1.65,
         "verificationCommands": [],
+        "projectVerificationCommands": {},
         "maxReviewIterations": 5,
         "maxRequirementsRevisions": 3,
         "defaultExecutionMode": "manual",
@@ -1288,6 +1293,7 @@
         "maxAutomaticRetries": 0,
         "usdToNzdRate": 1.65,
         "verificationCommands": [],
+        "projectVerificationCommands": {},
         "maxReviewIterations": 5,
         "maxRequirementsRevisions": 3,
         "defaultExecutionMode": "manual",
@@ -1538,6 +1544,7 @@
         "maxAutomaticRetries": 0,
         "usdToNzdRate": 1.65,
         "verificationCommands": [],
+        "projectVerificationCommands": {},
         "maxReviewIterations": 5,
         "maxRequirementsRevisions": 3,
         "defaultExecutionMode": "manual",
@@ -1793,6 +1800,7 @@
         "maxAutomaticRetries": 0,
         "usdToNzdRate": 1.65,
         "verificationCommands": [],
+        "projectVerificationCommands": {},
         "maxReviewIterations": 5,
         "maxRequirementsRevisions": 3,
         "defaultExecutionMode": "manual",
@@ -1986,6 +1994,15 @@
           ]
         ],
         "maxReviewIterations": 50,
+        "projectVerificationCommands": {
+          "billing": [
+            [
+              "dotnet",
+              "test"
+            ]
+          ],
+          "docs": []
+        },
         "defaultExecutionMode": "approval_required",
         "commitCheckpoints": false,
         "costControls": {
@@ -2041,6 +2058,15 @@
             "test"
           ]
         ],
+        "projectVerificationCommands": {
+          "billing": [
+            [
+              "dotnet",
+              "test"
+            ]
+          ],
+          "docs": []
+        },
         "maxReviewIterations": 50,
         "maxRequirementsRevisions": 3,
         "defaultExecutionMode": "approval_required",
@@ -2320,6 +2346,7 @@
         "maxAutomaticRetries": 0,
         "usdToNzdRate": 1.65,
         "verificationCommands": [],
+        "projectVerificationCommands": {},
         "maxReviewIterations": 5,
         "maxRequirementsRevisions": 3,
         "defaultExecutionMode": "manual",
@@ -2562,6 +2589,7 @@
         "maxAutomaticRetries": 0,
         "usdToNzdRate": 1.65,
         "verificationCommands": [],
+        "projectVerificationCommands": {},
         "maxReviewIterations": 5,
         "maxRequirementsRevisions": 3,
         "defaultExecutionMode": "manual",
@@ -2803,6 +2831,7 @@
         "maxAutomaticRetries": 0,
         "usdToNzdRate": 1.65,
         "verificationCommands": [],
+        "projectVerificationCommands": {},
         "maxReviewIterations": 5,
         "maxRequirementsRevisions": 3,
         "defaultExecutionMode": "manual",
@@ -3087,6 +3116,7 @@
         "maxAutomaticRetries": 0,
         "usdToNzdRate": 1.65,
         "verificationCommands": [],
+        "projectVerificationCommands": {},
         "maxReviewIterations": 5,
         "maxRequirementsRevisions": 3,
         "defaultExecutionMode": "manual",
@@ -3327,6 +3357,7 @@
         "maxAutomaticRetries": 3,
         "usdToNzdRate": 1.65,
         "verificationCommands": [],
+        "projectVerificationCommands": {},
         "maxReviewIterations": 5,
         "maxRequirementsRevisions": 3,
         "defaultExecutionMode": "manual",
@@ -3597,6 +3628,7 @@
         "maxAutomaticRetries": 0,
         "usdToNzdRate": 1.65,
         "verificationCommands": [],
+        "projectVerificationCommands": {},
         "maxReviewIterations": 5,
         "maxRequirementsRevisions": 3,
         "defaultExecutionMode": "manual",
@@ -4045,6 +4077,49 @@
     },
     "rejected": true,
     "pythonError": "<config> is invalid: | 1 validation error for Config | workflow.verificationCommands"
+  },
+  {
+    "name": "reject-project-empty-argv",
+    "input": {
+      "workflow": {
+        "projectVerificationCommands": {
+          "billing": [
+            []
+          ]
+        }
+      }
+    },
+    "rejected": true,
+    "pythonError": "<config> is invalid: | 1 validation error for Config | workflow.projectVerificationCommands"
+  },
+  {
+    "name": "reject-project-blank-argv-part",
+    "input": {
+      "workflow": {
+        "projectVerificationCommands": {
+          "billing": [
+            [
+              "pytest",
+              " "
+            ]
+          ]
+        }
+      }
+    },
+    "rejected": true,
+    "pythonError": "<config> is invalid: | 1 validation error for Config | workflow.projectVerificationCommands"
+  },
+  {
+    "name": "reject-project-commands-not-a-list",
+    "input": {
+      "workflow": {
+        "projectVerificationCommands": {
+          "billing": "pytest"
+        }
+      }
+    },
+    "rejected": true,
+    "pythonError": "<config> is invalid: | 1 validation error for Config | workflow.projectVerificationCommands.billing"
   },
   {
     "name": "reject-literal",

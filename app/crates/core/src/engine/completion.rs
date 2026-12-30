@@ -4,7 +4,7 @@ use super::states::NodeState;
 use super::store::TaskState;
 use super::{Engine, WorkflowError, spec, verification};
 use crate::db::table::{self, Tracked};
-use crate::db::{DbTime, Json, RunEvidenceRow, TaskArtifactRow};
+use crate::db::{DbTime, Json, ProjectRow, RunEvidenceRow, TaskArtifactRow, TaskRow};
 use serde_json::{Map, Value, json};
 use std::path::Path;
 
@@ -25,6 +25,17 @@ impl Engine {
             state.set_state(node, NodeState::Failed, Some("Automatic start failed"), Some(error.to_string()));
         }
         Ok(())
+    }
+
+    /// The commands of the task's project when it has its own list, else the ones for every task.
+    fn verification_commands(&self, task: &TaskRow) -> Result<Vec<Vec<String>>, WorkflowError> {
+        let project: Option<ProjectRow> = match task.project_id {
+            Some(id) => self.db.session(|tx| table::select_one(tx, "WHERE id = ?1", [id]))?,
+            None => None,
+        };
+        let config = self.config();
+        let own = project.and_then(|project| config.workflow.project_verification_commands.get(&project.slug));
+        Ok(own.unwrap_or(&config.workflow.verification_commands).clone())
     }
 
     pub(crate) async fn complete_implementation(
@@ -87,15 +98,10 @@ impl Engine {
                 state.flush(tx)
             })
             .map_err(|e| e.to_string())?;
+        let commands = self.verification_commands(&state.task).map_err(|e| e.to_string())?;
         let (cancel, receiver) = tokio::sync::watch::channel(false);
         self.verifications.lock().unwrap_or_else(|p| p.into_inner()).insert(state.key().to_string(), cancel);
-        let outcome = verification::verify_commands(
-            &self.config().workflow.verification_commands,
-            &harness_cwd(&state.task),
-            &sha,
-            receiver,
-        )
-        .await;
+        let outcome = verification::verify_commands(&commands, &harness_cwd(&state.task), &sha, receiver).await;
         self.verifications.lock().unwrap_or_else(|p| p.into_inner()).remove(state.key());
         evidence.verification = Json(match outcome {
             Ok(value) => value,

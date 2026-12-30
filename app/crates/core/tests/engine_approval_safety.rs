@@ -174,6 +174,48 @@ async fn test_verification_does_not_hold_the_database_writer_lock() {
     assert_eq!(h.load().task.jira_title.as_deref(), Some("Concurrent update"));
 }
 
+/// Two repositories rarely share a test command, so a listed project must never run the common ones.
+/// Mirrors test_a_project_runs_its_own_verification_commands of the Python backend.
+#[cfg(windows)]
+#[tokio::test]
+async fn test_a_project_runs_its_own_verification_commands() {
+    for (project, ran) in
+        [(None, Some("common")), (Some("billing"), Some("own")), (Some("docs"), None), (Some("other"), Some("common"))]
+    {
+        let h = engine().await;
+        h.launchable();
+        h.git.returns("checkpoint", Outcome::Ok(json!([SHA, true])));
+        h.configure(|c| {
+            c.workflow.verification_commands = vec![command("Write-Output common")];
+            c.workflow.project_verification_commands =
+                [("billing".into(), vec![command("Write-Output own")]), ("docs".into(), vec![])].into_iter().collect();
+        });
+        if let Some(slug) = project {
+            let sql = format!(
+                "INSERT INTO projects (slug, name, color, agent_overrides, created_at, updated_at) VALUES \
+                 ('{slug}', '{slug}', 'blue', '{{}}', '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000');
+                 UPDATE tasks SET project_id = (SELECT id FROM projects);"
+            );
+            h.engine.db.session(|tx| tx.execute_batch(&sql)).unwrap();
+        }
+        let run = h.add_run(spec::IMPLEMENTER, "RUNNING", None);
+        let done = json!({"summary": "done"});
+        let response = h
+            .engine
+            .agent_complete("TEST-1", "implementer", Some(run), done.as_object().unwrap().clone())
+            .await
+            .unwrap();
+        assert_eq!(response["ok"], true, "{project:?}: {response}");
+
+        let snapshot = h.engine.snapshot("TEST-1").unwrap();
+        let evidence = snapshot["executionEvidence"].as_array().unwrap().iter().find(|e| e["runId"] == run).unwrap();
+        let commands = evidence["verification"]["commands"].as_array().unwrap();
+        let output = commands.first().map(|c| c["output"].as_str().unwrap().trim());
+        assert_eq!((commands.len(), output), (ran.iter().count(), ran), "{project:?}");
+        assert_eq!(evidence["verification"]["passed"], ran.is_some(), "{project:?}");
+    }
+}
+
 #[cfg(windows)]
 #[tokio::test]
 async fn cancel_stops_verification_before_waiting_for_the_task_lock() {

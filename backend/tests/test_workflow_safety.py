@@ -10,7 +10,7 @@ from sqlalchemy import select
 from agentflow.api.security import digest
 from agentflow.config import Config
 from agentflow.database.database import Database
-from agentflow.database.models import AgentAccess, AgentQuestion, AgentSession, AutopilotTask, NodeRun, ReviewFinding, Task, WorkflowEvent, WorkflowNode
+from agentflow.database.models import AgentAccess, AgentQuestion, AgentSession, AutopilotTask, NodeRun, Project, ReviewFinding, Task, WorkflowEvent, WorkflowNode
 from agentflow.harnesses.base import LaunchSpec
 from agentflow.main import create_app
 from agentflow.services.events import Broadcaster
@@ -147,6 +147,35 @@ async def test_verification_does_not_hold_the_database_writer_lock(engine, monke
     evidence = next(e for e in snap["executionEvidence"] if e["runId"] == run)
     assert evidence["verification"]["passed"] is True
     assert evidence["usage"]["totalTokens"] == 15
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("project", "ran"), [(None, "common"), ("billing", "own"), ("docs", None), ("other", "common")])
+async def test_a_project_runs_its_own_verification_commands(engine, project, ran):
+    """Two repositories rarely share a test command, so a listed project must never run the common ones.
+    Mirrors the test of the same name in app/crates/core/tests/engine_approval_safety.rs."""
+    def prints(text):
+        return [__import__("sys").executable, "-c", f"print('{text}')"]
+
+    run = add_run(engine, wf.IMPLEMENTER)
+    engine.git.checkpoint = AsyncMock(return_value=(SHA, True))
+    engine.config.workflow.verification_commands = [prints("common")]
+    engine.config.workflow.project_verification_commands = {"billing": [prints("own")], "docs": []}
+    with engine.db.session() as session:
+        task = engine._load_task(session, "TEST-1")
+        Path(task.worktree_path).mkdir()
+        if project:
+            row = Project(slug=project, name=project, color="blue", agent_overrides={})
+            session.add(row)
+            session.flush()
+            task.project_id = row.id
+
+    response = await engine.agent_complete("TEST-1", "implementer", run, {"status": "completed"})
+
+    assert response["ok"], response
+    evidence = next(e for e in engine.snapshot("TEST-1")["executionEvidence"] if e["runId"] == run)["verification"]
+    assert [c["output"].strip() for c in evidence["commands"]] == ([ran] if ran else [])
+    assert evidence["passed"] is bool(ran)
 
 
 @pytest.mark.asyncio

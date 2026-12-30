@@ -112,6 +112,7 @@
     "maxConcurrentAgents": "number",
     "maxRequirementsRevisions": "number",
     "maxReviewIterations": "number",
+    "projectVerificationCommands": {},
     "requireFinalApproval": "bool",
     "requireRequirementsApproval": "bool",
     "usdToNzdRate": "number",

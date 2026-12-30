@@ -30,6 +30,7 @@
     "maxConcurrentAgents": 4,
     "maxAutomaticRetries": 0,
     "verificationCommands": [],
+    "projectVerificationCommands": {},
     "maxReviewIterations": 5,
     "maxRequirementsRevisions": 3,
     "defaultExecutionMode": "manual",

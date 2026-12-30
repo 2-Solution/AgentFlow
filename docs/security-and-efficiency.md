@@ -27,6 +27,17 @@ Configure `workflow.verificationCommands` as a list of argv arrays, for example:
 "verificationCommands": [["python", "-m", "pytest", "tests", "-q"]]
 ```
 
+Projects that need other commands get their own list in `workflow.projectVerificationCommands`, by project slug (the end
+of the project's address in AgentFlow):
+
+```json
+"projectVerificationCommands": { "billing": [["dotnet", "test"]], "docs": [] }
+```
+
+A task in a listed project runs only that list; an empty list means none. Every other task, with or without a project,
+runs `verificationCommands`. A slug that no project has is ignored. AgentFlow 1.2.11 and earlier refuse a `config.json`
+that contains this setting.
+
 Use commands appropriate to the selected repository and installed tools, preferably absolute
 executable paths. No shell is used: pipes, shell builtins and `&&` are not interpreted. Commands
 run in the configured project directory of the task worktree after the integrated checkpoint.

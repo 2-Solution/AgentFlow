@@ -287,6 +287,13 @@ class WorkflowEngine:
         root = Path(task.worktree_path)
         return root / task.project_relative_path if task.project_relative_path else root
 
+    def _verification_commands(self, session: Session, task: Task) -> list[list[str]]:
+        """The commands of the task's project when it has its own list, else the ones for every task."""
+        workflow = self.config.workflow
+        project = session.get(Project, task.project_id) if task.project_id is not None else None
+        own = workflow.project_verification_commands.get(project.slug) if project else None
+        return workflow.verification_commands if own is None else own
+
     @staticmethod
     def _working_dir(root: Path, relative: str | None) -> str | None:
         """`relative` as a POSIX path inside the repository at `root`; None for the root itself."""
@@ -2635,13 +2642,14 @@ class WorkflowEngine:
         if evidence is None:
             evidence = RunEvidence(run_id=run.id)
             session.add(evidence)
+        commands = self._verification_commands(session, task)
         # Verification can run for minutes. Persist what is already decided (result, checkpoint
         # SHA, evidence row) and release SQLite's writer lock before waiting, so other tasks'
         # flowctl signals and UI actions aren't stalled behind this task's test run - the same
         # rule _start_agent_run applies before the launch lock. The task lock stays held.
         session.commit()
         verification = asyncio.create_task(assurance.verify_commands(
-            self.config.workflow.verification_commands, self._harness_cwd(task), sha))
+            commands, self._harness_cwd(task), sha))
         self._verification_tasks[task.jira_key] = verification
         try:
             evidence.verification = await verification

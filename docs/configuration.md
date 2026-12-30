@@ -196,7 +196,8 @@ before that, so your review of the draft is the first one.
 These stop it, and the final approval is yours as usual:
 
 - Failing tests, unless the code reviewer ran every one of them on the base commit and saw it fail there too.
-- Verification commands (`workflow.verificationCommands`) that failed or did not run on the reviewed commit.
+- Verification commands (`workflow.verificationCommands`, or the
+  [project's own](security-and-efficiency.md#independent-verification)) that failed or did not run on the reviewed commit.
 - High overall, security or regression risk, blocking findings, open questions, or an incomplete assessment.
 - Commits made after the review, or requirements that changed after they were approved.
 

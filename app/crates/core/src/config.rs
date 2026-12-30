@@ -348,6 +348,10 @@ pub struct WorkflowConfig {
     pub usd_to_nzd_rate: f64,
     #[serde(alias = "verification_commands")]
     pub verification_commands: Vec<Vec<String>>,
+    /// By project slug: used for that project's tasks instead of `verification_commands`. An empty
+    /// list means none.
+    #[serde(alias = "project_verification_commands")]
+    pub project_verification_commands: IndexMap<String, Vec<Vec<String>>>,
     #[serde(alias = "max_review_iterations")]
     pub max_review_iterations: i64,
     #[serde(alias = "max_requirements_revisions")]
@@ -372,6 +376,7 @@ impl Default for WorkflowConfig {
             max_automatic_retries: 0,
             usd_to_nzd_rate: 1.65,
             verification_commands: Vec::new(),
+            project_verification_commands: IndexMap::new(),
             max_review_iterations: 5,
             max_requirements_revisions: 3,
             default_execution_mode: ExecutionMode::Manual,
@@ -1024,12 +1029,19 @@ impl Config {
         positive("jira.frameExtractionTimeoutSeconds", Some(self.jira.frame_extraction_timeout_seconds.get()), None);
         positive("slack.ask.timeoutSeconds", Some(self.slack.ask.timeout_seconds.get()), Some(600.0));
 
-        if w.verification_commands
-            .iter()
-            .any(|argv| argv.is_empty() || argv.iter().any(|part| part.trim().is_empty() || part.contains('\0')))
-        {
+        let empty_argv = |commands: &[Vec<String>]| {
+            commands
+                .iter()
+                .any(|argv| argv.is_empty() || argv.iter().any(|part| part.trim().is_empty() || part.contains('\0')))
+        };
+        if empty_argv(&w.verification_commands) {
             problems
                 .push("workflow.verificationCommands: Verification commands must contain nonempty argv arrays".into());
+        }
+        if w.project_verification_commands.values().any(|commands| empty_argv(commands)) {
+            problems.push(
+                "workflow.projectVerificationCommands: Verification commands must contain nonempty argv arrays".into(),
+            );
         }
         let blank = |names: &[String]| names.is_empty() || names.iter().any(|name| name.trim().is_empty());
         let autopilot = &self.jira.autopilot;
