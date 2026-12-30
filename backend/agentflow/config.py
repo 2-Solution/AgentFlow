@@ -235,6 +235,8 @@ class JiraAutopilotConfig(_Model):
     pickup_label: str | None = Field(None, alias="pickupLabel")
     # Tickets with this label are left alone; null or empty = no such label.
     skip_label: str | None = Field("no-agentflow", alias="skipLabel")
+    # Tasks working at once; one that waits for a person's approval or answer does not count.
+    max_tasks: int = Field(2, alias="maxTasks", ge=1, le=10)
     # Checked in order; the first match wins.
     rules: list[JiraAutopilotRule] = Field(default_factory=list)
 

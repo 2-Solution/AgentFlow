@@ -160,7 +160,7 @@ async fn rig(tickets: &[&'static str]) -> Rig {
     let root = h.tmp();
     h.git.returns("inspect_repository", Outcome::Ok(json!({"path": root, "root": root, "branches": ["main"]})));
     h.git.returns("create_worktree", Outcome::Ok(json!({"branch": "agent/EX"})));
-    for key in ["EX-1", "EX-2", "EX-3", "EX-1-SHARED-API"] {
+    for key in ["EX-1", "EX-2", "EX-3", "EX-4", "EX-5", "EX-6", "EX-1-SHARED-API"] {
         std::fs::create_dir_all(h.worktree_dir().join(key)).unwrap();
     }
     Rig { h, jira }
@@ -191,6 +191,16 @@ impl Rig {
             .db
             .session(|tx| tx.prepare(sql)?.query_map([], |row| row.get(0))?.collect::<rusqlite::Result<_>>())
             .unwrap()
+    }
+
+    /// The Architect of `key` ends in `state`, and so does its run.
+    fn leave(&self, key: &str, state: &str) {
+        let id = self.task(key).task.id;
+        let sql = format!(
+            "UPDATE node_runs SET state = '{state}' WHERE task_id = {id};
+             UPDATE workflow_nodes SET state = '{state}' WHERE key = 'architect' AND task_id = {id};"
+        );
+        self.h.engine.db.session(|tx| tx.execute_batch(&sql)).unwrap();
     }
 
     fn events(&self, key: &str) -> Vec<String> {
@@ -280,6 +290,51 @@ async fn test_two_tasks_work_at_once() {
     rig.round().await;
     rig.round().await;
     assert_eq!(rig.keys(), ["EX-1", "EX-2"]);
+}
+
+const SIX: [&str; 6] = ["EX-1", "EX-2", "EX-3", "EX-4", "EX-5", "EX-6"];
+
+/// A failed task holds its place, whatever the limit; one that waits for a person makes room.
+#[tokio::test]
+async fn test_max_tasks_is_how_many_work_at_once() {
+    for limit in [1, 2, 5] {
+        let rig = rig(&SIX).await;
+        rig.h.configure(|config| config.jira.autopilot.max_tasks = limit as i64);
+        assert_eq!(rig.status()["limit"], limit);
+        rig.round().await;
+        rig.round().await;
+        assert_eq!(rig.keys(), SIX[..limit]);
+
+        rig.leave("EX-1", "FAILED");
+        rig.round().await;
+        assert_eq!(rig.keys(), SIX[..limit], "a failed task holds its place");
+
+        rig.leave("EX-1", "WAITING_FOR_USER");
+        rig.round().await;
+        assert_eq!(rig.keys(), SIX[..limit + 1], "a waiting task makes room");
+    }
+}
+
+/// `maxTasks` above `maxConcurrentAgents` is allowed, so the tasks left without an agent must start by
+/// themselves later.
+#[tokio::test]
+async fn test_tasks_refused_an_agent_slot_start_later_without_a_person() {
+    let rig = rig(&SIX[..5]).await;
+    rig.h.configure(|config| {
+        config.jira.autopilot.max_tasks = 5;
+        config.workflow.max_concurrent_agents = 2;
+    });
+    let running = || SIX[..5].iter().filter(|key| rig.state(key, spec::ARCHITECT) == "RUNNING").count();
+    rig.round().await;
+    assert_eq!((rig.keys().len(), running()), (5, 2));
+    rig.round().await;
+    assert_eq!((rig.state("EX-5", spec::ARCHITECT).as_str(), running()), ("READY", 2));
+
+    for (done, next) in [(["EX-1", "EX-2"], vec!["EX-3", "EX-4"]), (["EX-3", "EX-4"], vec!["EX-5"])] {
+        done.iter().for_each(|key| rig.leave(key, "FAILED"));
+        rig.round().await;
+        next.iter().for_each(|key| assert_eq!(rig.state(key, spec::ARCHITECT), "RUNNING", "{key}"));
+    }
 }
 
 /// Its failures wait for a person. If they made room, one broken setup would fail every ticket.

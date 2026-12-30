@@ -490,6 +490,9 @@ pub struct JiraAutopilotConfig {
     /// Tickets with this label are left alone; null or empty = no such label.
     #[serde(alias = "skip_label")]
     pub skip_label: Option<String>,
+    /// Tasks working at once; one that waits for a person's approval or answer does not count.
+    #[serde(alias = "max_tasks")]
+    pub max_tasks: i64,
     /// Checked in order; the first match wins.
     pub rules: Vec<JiraAutopilotRule>,
 }
@@ -504,6 +507,7 @@ impl Default for JiraAutopilotConfig {
             issue_types: vec!["Bug".into()],
             pickup_label: None,
             skip_label: Some("no-agentflow".into()),
+            max_tasks: 2,
             rules: Vec::new(),
         }
     }
@@ -1002,6 +1006,7 @@ impl Config {
         range("jira.maxTotalAttachmentBytes", self.jira.max_total_attachment_bytes, 1, None);
         range("jira.maxAttachments", self.jira.max_attachments, 0, Some(1000));
         range("jira.maxFramesPerVideo", self.jira.max_frames_per_video, 0, Some(200));
+        range("jira.autopilot.maxTasks", self.jira.autopilot.max_tasks, 1, Some(10));
         range("github.pollIntervalSeconds", self.github.poll_interval_seconds, 30, Some(3600));
 
         let mut positive = |path: &str, value: Option<f64>, max: Option<f64>| {

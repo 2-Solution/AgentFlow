@@ -156,8 +156,9 @@ base branch it would use. It creates no task and changes nothing in Jira.
 
 What autopilot does:
 
-- It looks at Jira every two minutes and starts tickets in the sprint's order, up to two tasks at a time. A task that
-  waits for an approval or an answer does not count; one that failed does, until you deal with it.
+- It looks at Jira every two minutes and starts tickets in the sprint's order, up to two tasks at a time
+  (`maxTasks`). A task that waits for an approval or an answer does not count; one that failed does, until you deal with
+  it.
 - It starts each ticket once. If the task could not be created, or you deleted it, the ticket stays listed in Settings
   with **Allow again**. A ticket you already made a task for is left alone, and so are that task's approvals.
 - The Architect asks you its questions in AgentFlow, like any agent, and waits for your answers. If it finishes with
@@ -242,6 +243,7 @@ It looks for tickets assigned to you in an open sprint. The rest is set in `conf
   "issueTypes": ["Bug"],
   "pickupLabel": null,
   "skipLabel": "no-agentflow",
+  "maxTasks": 2,
   "rules": [
     { "epic": "Customer Portal", "projects": ["portal", "shared-api"] },
     { "epic": "Testing", "projects": ["main-app"], "baseBranch": "release/candidate" }
@@ -254,6 +256,8 @@ It looks for tickets assigned to you in an open sprint. The rest is set in `conf
   still needs a rule or a branch name, as below. The parent of a sub-task is a story, not an epic, so a rule matches it
   only if the story's name contains the rule's `epic` text.
 - `skipLabel`: tickets with this label are left alone, also when they have the `pickupLabel`. `null` turns it off.
+- `maxTasks`: how many tasks work at once, 1 to 10. `workflow.maxConcurrentAgents` still limits the agents of all your
+  tasks together. A task that finds no free agent starts by itself when there is one.
 - `rules`: the first rule whose `epic` text is part of the ticket's epic name is used, ignoring case. `projects` are
   AgentFlow project slugs (the end of the project's address in AgentFlow). The first is where the work belongs; any
   others are repositories the ticket may also need to change.
@@ -266,7 +270,8 @@ It looks for tickets assigned to you in an open sprint. The rest is set in `conf
 
 Epic names come from Jira Cloud's parent field, so on Server/Data Center rules don't match. AgentFlow 1.2.8 and
 earlier refuse a `config.json` that contains `autopilot`, 1.2.9 refuses `draftPullRequests` in it, 1.2.10
-and earlier refuse `askReporter`, and 1.2.11 and earlier refuse `pickupLabel`: remove them before going back to one.
+and earlier refuse `askReporter`, and 1.2.11 and earlier refuse `pickupLabel` and `maxTasks`: remove
+them before going back to one.
 
 ### Where the token is kept
 

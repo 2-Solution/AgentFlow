@@ -12,7 +12,9 @@ shown below. Tags must be pushed separately to share them with other checkouts.
 
 - `jira.autopilot.pickupLabel`: Jira autopilot also picks up any ticket of yours with this label, whatever its type and
   also outside a sprint. Off by default. `skipLabel` still wins.
-- 1.2.11 and earlier refuse a `config.json` that contains `jira.autopilot.pickupLabel`.
+- `jira.autopilot.maxTasks`: how many autopilot tasks work at once, 1 to 10 (2 by default). Settings warns when it is
+  higher than `workflow.maxConcurrentAgents`.
+- 1.2.11 and earlier refuse a `config.json` that contains `pickupLabel` or `maxTasks` in `jira.autopilot`.
 
 ## 1.2.11 - 2026-12-23
 

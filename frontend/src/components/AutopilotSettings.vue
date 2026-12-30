@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { api } from '@/api/client';
 import { useConfigStore } from '@/stores/config';
 import { STATUS_LABELS } from '@/taskPresentation';
@@ -10,6 +10,8 @@ const store = useConfigStore();
 const status = ref<AutopilotStatus | null>(null);
 const busy = ref(false);
 const error = ref('');
+
+const agentLimit = computed(() => Number(store.config?.workflow.maxConcurrentAgents));
 
 const run = async (work: () => Promise<AutopilotStatus>): Promise<void> => {
     busy.value = true;
@@ -45,6 +47,10 @@ onMounted(() => run(api.autopilotStatus));
             assigned to you<template v-if="status">, up to {{ status.limit }} at a time</template>. Nobody
             reviews the requirements: the Architect asks you in AgentFlow when something is unclear, then the work
             continues. Its agents have no Jira, Confluence or other connected services.</p>
+        <p v-if="status && status.limit > agentLimit" class="alert warn">
+            Up to {{ status.limit }} tasks can work at once (<span class="mono">jira.autopilot.maxTasks</span>), but only
+            {{ agentLimit }} agents (<span class="mono">workflow.maxConcurrentAgents</span>). The other tasks wait for a
+            free agent.</p>
         <label class="choice"><input type="checkbox" :checked="status?.enabled" :disabled="busy || !status"
             @change="flip($event, 'enabled')" /> Start matching tickets automatically</label>
         <label class="choice"><input type="checkbox" :checked="status?.askReporter" :disabled="busy || !status"

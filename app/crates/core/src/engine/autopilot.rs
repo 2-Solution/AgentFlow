@@ -25,8 +25,6 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Autopilot tasks working at once; one that waits for a person's approval or answer does not count.
-pub const MAX_RUNNING: usize = 2;
 const TICK: Duration = Duration::from_secs(10);
 const SEARCH_EVERY: Duration = Duration::from_secs(120);
 
@@ -185,7 +183,7 @@ impl Engine {
                 working += 1;
             }
         }
-        Ok(working < MAX_RUNNING)
+        Ok(working < self.config().jira.autopilot.max_tasks)
     }
 
     /// The approval autopilot gives this task now, if any.
@@ -427,7 +425,7 @@ impl Engine {
             "askReporter": self.config().jira.autopilot.ask_reporter,
             "draftsProblem": self.autopilot_drafts_refusal(),
             "running": self.autopilot_running(),
-            "limit": MAX_RUNNING,
+            "limit": self.config().jira.autopilot.max_tasks,
             "problem": self.autopilot_problem.lock().unwrap_or_else(|p| p.into_inner()).clone(),
             "tickets": tickets.collect::<Vec<_>>(),
         }))

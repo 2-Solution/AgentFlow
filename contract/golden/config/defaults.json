@@ -82,6 +82,7 @@
       ],
       "pickupLabel": null,
       "skipLabel": "no-agentflow",
+      "maxTasks": 2,
       "rules": []
     }
   },

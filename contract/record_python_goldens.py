@@ -60,7 +60,7 @@ CONFIG_CASES: list[tuple[str, object]] = [
         "~/other": {}}}}),
     ("automatic-retries", {"workflow": {"maxAutomaticRetries": 3}}),
     ("jira-autopilot", {"jira": {"autopilot": {"draftPullRequests": True, "askReporter": True,
-        "statuses": ["To Do", "Ready"], "issueTypes": ["Bug", "Task"], "pickupLabel": "agentflow", "skipLabel": None,
+        "statuses": ["To Do", "Ready"], "issueTypes": ["Bug", "Task"], "pickupLabel": "agentflow", "skipLabel": None, "maxTasks": 10,
         "rules": [{"epic": "Billing", "projects": ["billing", "shared-api"], "baseBranch": "release/next"},
                   {"epic": "Accounts", "projects": ["accounts"]}]}}}),
     # Rejected by Python.
@@ -74,6 +74,8 @@ CONFIG_CASES: list[tuple[str, object]] = [
     ("reject-automatic-retries-negative", {"workflow": {"maxAutomaticRetries": -1}}),
     ("reject-autopilot-no-status", {"jira": {"autopilot": {"statuses": []}}}),
     ("reject-autopilot-blank-type", {"jira": {"autopilot": {"issueTypes": [" "]}}}),
+    ("reject-autopilot-no-tasks", {"jira": {"autopilot": {"maxTasks": 0}}}),
+    ("reject-autopilot-too-many-tasks", {"jira": {"autopilot": {"maxTasks": 11}}}),
     ("reject-autopilot-blank-epic", {"jira": {"autopilot": {"rules": [{"epic": " ", "projects": ["a"]}]}}}),
     ("reject-autopilot-no-project", {"jira": {"autopilot": {"rules": [{"epic": "Billing", "projects": []}]}}}),
     ("reject-autopilot-missing-projects", {"jira": {"autopilot": {"rules": [{"epic": "Billing"}]}}}),
