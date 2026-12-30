@@ -316,6 +316,13 @@ pub(super) fn discovery(raw: &Map<String, Value>) -> Result<Discovery, String> {
     Ok(Discovery { status, summary, open_questions })
 }
 
+/// Why the Architect says no plan can be made without a person. Only unattended briefings ask for it.
+pub(super) fn cannot_plan(raw: &Map<String, Value>) -> Option<String> {
+    let value = raw.get("cannotPlan").filter(|value| truthy(Some(value)))?;
+    let reason = value.as_str().map(str::trim).filter(|reason| !reason.is_empty());
+    Some(reason.unwrap_or("it gave no reason").chars().take(500).collect())
+}
+
 // ------------------------------------------------------------------------------ the engine
 
 impl Engine {
@@ -1100,7 +1107,12 @@ impl Engine {
         let message = if summary.is_empty() { "Discovery complete".to_string() } else { summary };
         state.set_state(node, NodeState::Completed, Some(&message), None);
         let gate = state.node_index(spec::REQUIREMENTS_GATE).map_err(|e| e.message)?;
-        state.set_state(gate, NodeState::WaitingForApproval, Some("Review requirements and approve"), None);
+        let autopilot = self.autopilot_task(state.task.id).map_err(|e| e.message)?;
+        let message = match autopilot.and_then(|_| cannot_plan(raw)) {
+            Some(reason) => format!("The Architect could not plan this: {reason}"),
+            None => "Review requirements and approve".into(),
+        };
+        state.set_state(gate, NodeState::WaitingForApproval, Some(&message), None);
         Ok(())
     }
 

@@ -569,6 +569,9 @@ export interface AutopilotStatus {
   askReporter: boolean
   /** Why no draft can be opened now, whether or not they are switched on. */
   draftsProblem: string | null
+  unattended: boolean
+  /** Why unattended mode is on but has no effect. */
+  unattendedProblem: string | null
   running: boolean
   limit: number
   problem: string | null

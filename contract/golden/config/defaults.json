@@ -75,6 +75,7 @@
       "enabled": false,
       "draftPullRequests": false,
       "askReporter": false,
+      "unattended": false,
       "statuses": [
         "To Do"
       ],

@@ -23,7 +23,7 @@ const run = async (work: () => Promise<AutopilotStatus>): Promise<void> => {
     } finally { busy.value = false; }
 };
 
-const flip = (event: Event, setting: 'enabled' | 'draftPullRequests' | 'askReporter'): Promise<void> => {
+const flip = (event: Event, setting: 'enabled' | 'draftPullRequests' | 'askReporter' | 'unattended'): Promise<void> => {
     const box = event.target as HTMLInputElement;
     const wanted = box.checked;
     // The box shows the saved state until the change is saved.
@@ -64,9 +64,17 @@ onMounted(() => run(api.autopilotStatus));
             for new test failures, high risk, open questions and blocking findings, and lists smaller doubts in the pull
             request. Your ticket moves on when you mark the draft ready for review. With it off, final approval is
             yours.</p>
+        <label class="choice"><input type="checkbox" :checked="status?.unattended" :disabled="busy || !status"
+            @change="flip($event, 'unattended')" /> Unattended: don't ask me, and open the draft even with problems</label>
+        <p class="small muted">Needs the draft pull request switch. The Architect decides what is unclear and records its
+            assumptions. New test failures, failed verification commands, high risk and blocking findings left after the
+            last fix round no longer stop the task: the draft opens with a warning and lists them. Autopilot still stops
+            when it can't plan, or when what it would push is not what was reviewed. It also finishes tasks of its own
+            that already wait for your final approval.</p>
         <p v-if="error" class="alert error" role="alert">{{ error }}</p>
         <p v-if="status?.enabled && status.problem" class="alert warn">Last check failed: {{ status.problem }}</p>
         <p v-if="status?.draftPullRequests && status.draftsProblem" class="alert warn">No drafts are opened: {{ status.draftsProblem }}</p>
+        <p v-if="status?.unattendedProblem" class="alert warn">Unattended mode has no effect: {{ status.unattendedProblem }}</p>
         <table v-if="status?.tickets.length">
             <thead><tr><th>Ticket</th><th>Tasks</th><th></th></tr></thead>
             <tbody>

@@ -1,5 +1,5 @@
 //! Human approval bound to the displayed requirements digest and reviewed checkpoint.
-use super::snapshot::{Blocker, texts, workspace};
+use super::snapshot::{Blocker, BlockerKind, texts, workspace};
 use super::states::{NodeState, TaskStatus};
 use super::store::TaskState;
 use super::{Engine, WorkflowError, rules, spec};
@@ -222,7 +222,7 @@ impl Engine {
         self.checkpoint_drift(state, expected).await.map(texts)
     }
 
-    /// How the worktree differs from the reviewed checkpoint. Changed files alone are soft: only the
+    /// How the worktree differs from the reviewed checkpoint. Changed files alone are only noted: just the
     /// checkpoint's commit is ever pushed.
     pub(super) async fn checkpoint_drift(
         &self,
@@ -243,15 +243,16 @@ impl Engine {
         let paths = self.git.dirty_paths(path, false).await.map_err(|e| WorkflowError::conflict(e.to_string()))?;
         let mut blockers = Vec::new();
         if head != sha {
-            blockers.push(Blocker::hard(format!("Worktree changed after review: new commit(s) since the checkpoint (reviewed {}, worktree is now at {})", sha.chars().take(10).collect::<String>(), head.chars().take(10).collect::<String>())));
+            blockers.push(Blocker::stops(format!("Worktree changed after review: new commit(s) since the checkpoint (reviewed {}, worktree is now at {})", sha.chars().take(10).collect::<String>(), head.chars().take(10).collect::<String>())));
         }
         if !paths.is_empty() {
             let names = paths.iter().take(5).map(|p| p.get(3..).unwrap_or(p)).collect::<Vec<_>>().join(", ");
             let extra = if paths.len() > 5 { format!(", +{} more", paths.len() - 5) } else { String::new() };
-            blockers.push(Blocker::soft(format!(
-                "Worktree changed after review: {} file(s) touched since the checkpoint ({names}{extra})",
-                paths.len()
-            )));
+            let count = paths.len();
+            blockers.push(Blocker::noted(
+                BlockerKind::Other,
+                format!("Worktree changed after review: {count} file(s) touched since the checkpoint ({names}{extra})"),
+            ));
         }
         Ok(blockers)
     }

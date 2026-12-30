@@ -16,8 +16,12 @@ shown below. Tags must be pushed separately to share them with other checkouts.
   higher than `workflow.maxConcurrentAgents`.
 - `workflow.projectVerificationCommands`: verification commands for one project, by slug, instead of
   `workflow.verificationCommands`. Both backends use it.
-- 1.2.11 and earlier refuse a `config.json` that contains `workflow.projectVerificationCommands`, or `pickupLabel` or
-  `maxTasks` in `jira.autopilot`.
+- **Settings → Jira autopilot → Unattended**, off by default: autopilot takes its tickets to a draft pull request without
+  waiting for you. The Architect decides what is unclear and records its assumptions. New test failures, failed
+  verification commands, high risk and blocking findings left after the last fix round no longer stop the task: the draft
+  opens with **Not ready to merge** and lists them. Autopilot still stops when the change is not the one that was reviewed.
+- 1.2.11 and earlier refuse a `config.json` that contains `workflow.projectVerificationCommands`, or `pickupLabel`,
+  `maxTasks` or `unattended` in `jira.autopilot`.
 
 ## 1.2.11 - 2026-12-23
 

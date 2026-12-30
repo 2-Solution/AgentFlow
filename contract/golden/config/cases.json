@@ -79,6 +79,7 @@
           "enabled": false,
           "draftPullRequests": false,
           "askReporter": false,
+          "unattended": false,
           "statuses": [
             "To Do"
           ],
@@ -311,6 +312,7 @@
         "autopilot": {
           "enabled": false,
           "draftPullRequests": false,
+          "unattended": false,
           "statuses": [
             "To Do"
           ],
@@ -562,6 +564,7 @@
           "enabled": false,
           "draftPullRequests": false,
           "askReporter": false,
+          "unattended": false,
           "statuses": [
             "To Do"
           ],
@@ -850,6 +853,7 @@
           "enabled": false,
           "draftPullRequests": false,
           "askReporter": false,
+          "unattended": false,
           "statuses": [
             "To Do"
           ],
@@ -1094,6 +1098,7 @@
           "enabled": false,
           "draftPullRequests": false,
           "askReporter": false,
+          "unattended": false,
           "statuses": [
             "To Do"
           ],
@@ -1338,6 +1343,7 @@
           "enabled": false,
           "draftPullRequests": false,
           "askReporter": false,
+          "unattended": false,
           "statuses": [
             "To Do"
           ],
@@ -1589,6 +1595,7 @@
           "enabled": false,
           "draftPullRequests": false,
           "askReporter": false,
+          "unattended": false,
           "statuses": [
             "To Do"
           ],
@@ -1845,6 +1852,7 @@
           "enabled": false,
           "draftPullRequests": false,
           "askReporter": false,
+          "unattended": false,
           "statuses": [
             "To Do"
           ],
@@ -2111,6 +2119,7 @@
           "enabled": false,
           "draftPullRequests": false,
           "askReporter": false,
+          "unattended": false,
           "statuses": [
             "To Do"
           ],
@@ -2391,6 +2400,7 @@
           "enabled": false,
           "draftPullRequests": false,
           "askReporter": false,
+          "unattended": false,
           "statuses": [
             "To Do"
           ],
@@ -2634,6 +2644,7 @@
           "enabled": false,
           "draftPullRequests": false,
           "askReporter": false,
+          "unattended": false,
           "statuses": [
             "To Do"
           ],
@@ -2876,6 +2887,7 @@
           "enabled": false,
           "draftPullRequests": false,
           "askReporter": false,
+          "unattended": false,
           "statuses": [
             "To Do"
           ],
@@ -3161,6 +3173,7 @@
           "enabled": false,
           "draftPullRequests": false,
           "askReporter": false,
+          "unattended": false,
           "statuses": [
             "To Do"
           ],
@@ -3402,6 +3415,7 @@
           "enabled": false,
           "draftPullRequests": false,
           "askReporter": false,
+          "unattended": false,
           "statuses": [
             "To Do"
           ],
@@ -3566,6 +3580,7 @@
         "autopilot": {
           "draftPullRequests": true,
           "askReporter": true,
+          "unattended": true,
           "statuses": [
             "To Do",
             "Ready"
@@ -3673,6 +3688,7 @@
           "enabled": false,
           "draftPullRequests": true,
           "askReporter": true,
+          "unattended": true,
           "statuses": [
             "To Do",
             "Ready"

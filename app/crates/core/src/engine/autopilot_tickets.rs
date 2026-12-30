@@ -247,6 +247,18 @@ impl Engine {
              - Everything AgentFlow copied from {ticket} is in the task's context folder. If something it refers to is \
              missing there, say so instead of fetching it.\n"
         );
+        let unattended = marker.released_at.is_none() && self.unattended_mode();
+        if unattended {
+            text += "- Nobody can answer you while you work: do not use `flowctl question`. Decide what you can, and say \
+                     in your result what you assumed.\n";
+        }
+        if unattended && [spec::IMPLEMENTER, spec::CODE_REVIEW, spec::SECURITY_REVIEW].contains(&node_key) {
+            text += "- The review loop runs to its last round. A finding that keeps coming back, or a dispute the reviewer \
+                     rejects, goes to no person: what is still open then is listed in the draft pull request.\n";
+        }
+        if unattended && node_key == spec::FINAL_ARCHITECT {
+            text += &self.open_findings(state)?;
+        }
         if node_key == spec::IMPLEMENTER {
             text += "- If tests still fail when you finish, do not skip, delete or weaken them. Add `\"failures\"` to \
                      `tests`: the name of every failing test, one entry each, as many as `failed` says. The code \
@@ -258,7 +270,7 @@ impl Engine {
         if node_key != spec::ARCHITECT {
             return Ok(text);
         }
-        text += &self.question_briefing(ticket)?;
+        text += &self.question_briefing(ticket, unattended)?;
         if state.key() != ticket {
             return Ok(text);
         }
@@ -280,6 +292,22 @@ impl Engine {
             );
         }
         Ok(text)
+    }
+
+    /// The final check may run with findings nobody fixed. It must describe them, not refuse or hide them.
+    fn open_findings(&self, state: &TaskState) -> Result<String, WorkflowError> {
+        let findings = self.findings(state.task.id)?;
+        let current = findings.iter().filter(|f| f.blocking && f.iteration == state.task.review_iteration);
+        let ids: Vec<&str> = current.map(|f| f.finding_id.as_str()).collect();
+        if ids.is_empty() {
+            return Ok(String::new());
+        }
+        Ok(format!(
+            "- The fix rounds are used up and these blocking findings are still open: {}. The work goes to a draft pull \
+             request that lists them. Complete your assessment anyway, rate the risk with them unfixed, and never \
+             describe them as resolved.\n",
+            ids.join(", ")
+        ))
     }
 }
 

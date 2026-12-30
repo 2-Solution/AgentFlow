@@ -193,7 +193,7 @@ Another switch in **Settings → Jira autopilot**, off by default, lets autopilo
 approval, pushes the branch and opens a **draft** pull request into the task's base branch. Nobody looks at the change
 before that, so your review of the draft is the first one.
 
-These stop it, and the final approval is yours as usual:
+These stop it, and the final approval is yours as usual (unless autopilot runs [unattended](#unattended)):
 
 - Failing tests, unless the code reviewer ran every one of them on the base commit and saw it fail there too.
 - Verification commands (`workflow.verificationCommands`, or the
@@ -218,6 +218,47 @@ you; `@names` in it notify nobody.
 - It needs [GitHub PR sync](#github-pr-sync), which is how AgentFlow sees that you marked a draft ready, and a `gh` login
   that may open pull requests.
 
+#### Unattended
+
+With **Unattended** on in **Settings → Jira autopilot** (`jira.autopilot.unattended`, off by default), autopilot takes
+its tickets to a draft pull request without waiting for you. It needs the draft pull request switch: Settings refuses it
+otherwise, and it has no effect while drafts are off.
+
+**What you give up:** nobody answers questions, so a wrong guess about the ticket is built and only shows up in the
+draft. A draft can contain code that fails its tests, has a known security problem, or that the reviewers rejected. It
+is pushed to your repository in that state. Read the top of the pull request before anything else, and don't merge on
+the strength of the draft existing.
+
+- **Questions:** the Architect takes the safest reasonable reading of the ticket and records each choice as an
+  assumption, which the pull request shows. With **Ask the reporter on Jira** on, questions only the reporter can answer
+  still go to Jira. If no reasonable plan is possible, the task stops at the requirements approval with the Architect's
+  reason. An agent that asks you something anyway still waits for your answer.
+- **Fix rounds:** all rounds of `workflow.maxReviewIterations` run, also when a finding comes back a third time or a
+  dispute is upheld. Blocking findings left after the last one stay recorded as open, and the task goes on to the final
+  check.
+
+| What the final check finds | Unattended off | Unattended on |
+|---|---|---|
+| The smaller doubts above | noted under **Check first** | the same |
+| Test failures that are new, or that nobody checked on the base commit | stops | listed |
+| Verification commands that failed, timed out or could not start | stops | listed |
+| High overall, security or regression risk | stops | listed |
+| Blocking findings still open after the last fix round | stops | listed |
+| Verification that never ran, or ran on another commit | stops | stops |
+| A commit the reviewers did not review, or commits made after the review | stops | stops |
+| Requirements that were not approved, or changed after that | stops | stops |
+| An incomplete assessment, or unanswered questions | stops | stops |
+| A failed or interrupted stage, or verification that changed the checkout | stops | stops |
+| A push or draft that failed | stops | stops |
+
+If anything is listed, the pull request opens with **Not ready to merge** and the list, worst first. The Slack notice says
+how many problems there are. The event log says that autopilot approved the task in unattended mode and what it passed
+over; it is never recorded as your approval.
+
+Switching it on also applies to autopilot's tasks that already wait for your final approval, so they may be pushed
+within seconds. A task that already stopped at the review limit stays with you. Switching it off applies to the next
+step of every task. After AgentFlow restarts, stages that were running are interrupted and wait for you as usual.
+
 #### What its agents can reach
 
 Nobody checks a ticket before its agents run, so they work with less access, for as long as the task exists:
@@ -227,6 +268,10 @@ Nobody checks a ticket before its agents run, so they work with less access, for
   pages and tickets are not included.
 - Commands starting with `gh` or `git push` are refused. These rules match the command as typed. They stop ordinary
   use, not an agent set on getting around them, and agents still run as you.
+- So these are not a sandbox. An agent could edit files outside its worktree, including AgentFlow's `config.json` and
+  database. AgentFlow's own commits and pushes also run the repository's Git hooks, and an agent can change a hook that
+  is part of the repository or its `.git` folder. The API refuses approvals and settings changes from agents, but use
+  unattended mode only with tickets from people you trust.
 - Only Claude Code can be limited like this. Autopilot can't be turned on while a stage uses another harness or one
   with `--mcp-config` in its `args`, and a task set to one later fails to start that stage. The Python web backend
   can't limit its agents either, so it refuses to start them.
@@ -240,6 +285,7 @@ It looks for tickets assigned to you in an open sprint. The rest is set in `conf
   "enabled": false,
   "askReporter": false,
   "draftPullRequests": false,
+  "unattended": false,
   "statuses": ["To Do"],
   "issueTypes": ["Bug"],
   "pickupLabel": null,
@@ -271,8 +317,8 @@ It looks for tickets assigned to you in an open sprint. The rest is set in `conf
 
 Epic names come from Jira Cloud's parent field, so on Server/Data Center rules don't match. AgentFlow 1.2.8 and
 earlier refuse a `config.json` that contains `autopilot`, 1.2.9 refuses `draftPullRequests` in it, 1.2.10
-and earlier refuse `askReporter`, and 1.2.11 and earlier refuse `pickupLabel` and `maxTasks`: remove
-them before going back to one.
+and earlier refuse `askReporter`, and 1.2.11 and earlier refuse `pickupLabel`, `maxTasks` and
+`unattended`: remove them before going back to one.
 
 ### Where the token is kept
 

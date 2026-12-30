@@ -4,7 +4,7 @@
 //!
 //! The approval is saved with its commit before anything leaves this machine, so an app that closes
 //! half-way carries on with the same commit. A failure is never retried: the task goes to the person.
-use super::snapshot::{BaseFailure, Blocker, texts, workspace};
+use super::snapshot::{BaseFailure, Blocker, BlockerClass, BlockerKind, texts, workspace};
 use super::states::TaskStatus;
 use super::store::TaskState;
 use super::{Engine, WorkflowError, rules, spec};
@@ -21,7 +21,9 @@ const MAX_TITLE_CHARS: usize = 200;
 
 /// What the final checks say, for the approval and for the pull request.
 struct FinalCheck {
-    soft: Vec<Blocker>,
+    /// What would have stopped the task if it did not run unattended, the worst first.
+    problems: Vec<Blocker>,
+    notes: Vec<Blocker>,
     base_failures: Vec<BaseFailure>,
 }
 
@@ -42,6 +44,16 @@ impl Engine {
     pub(super) fn autopilot_opens_drafts(&self) -> bool {
         let config = self.config();
         config.jira.autopilot.enabled && config.jira.autopilot.draft_pull_requests && config.github.pr_sync
+    }
+
+    /// Whether nobody is there to ask: problems then go in the draft instead of stopping the task.
+    pub(super) fn unattended_mode(&self) -> bool {
+        self.autopilot_opens_drafts() && self.config().jira.autopilot.unattended
+    }
+
+    /// Whether this task runs unattended: autopilot's own, and not taken over.
+    pub(super) fn runs_unattended(&self, task_id: i64) -> Result<bool, WorkflowError> {
+        Ok(self.unattended_mode() && self.autopilot_task(task_id)?.is_some_and(|marker| marker.released_at.is_none()))
     }
 
     /// Whether this approved task still needs its draft pull request.
@@ -75,20 +87,26 @@ impl Engine {
         })
     }
 
-    /// Everything that stands between the task and its pull request, refused if any of it is serious.
+    /// Everything that stands between the task and its pull request, refused if any of it stops the task.
     fn autopilot_final_check(&self, state: &TaskState, drift: &[Blocker]) -> Result<FinalCheck, WorkflowError> {
         let (blockers, base_failures) = self.final_check(state.key())?;
-        let (mut soft, hard): (Vec<_>, Vec<_>) = drift.iter().cloned().chain(blockers).partition(|b| b.soft);
-        if !hard.is_empty() {
-            return Err(WorkflowError::conflict(texts(hard).join("; ")));
+        let unattended = self.unattended_mode();
+        let (passed, stops): (Vec<_>, Vec<_>) =
+            drift.iter().cloned().chain(blockers).partition(|blocker| blocker.passes(unattended));
+        if !stops.is_empty() {
+            return Err(WorkflowError::conflict(texts(stops).join("; ")));
         }
+        let (mut problems, mut notes): (Vec<_>, Vec<_>) =
+            passed.into_iter().partition(|blocker| blocker.class == BlockerClass::Listed);
+        problems.sort_by_key(|blocker| blocker.kind);
         let approved_text = self.autopilot_task(state.task.id)?.and_then(|marker| marker.ticket_digest);
         if approved_text.is_some() && approved_text != ticket_digest(&state.task) {
-            soft.push(Blocker::soft("The Jira ticket was edited after its plan was approved"));
+            let edited = "The Jira ticket was edited after its plan was approved";
+            notes.push(Blocker::noted(BlockerKind::Other, edited));
         }
         // Whether it does what was asked comes before everything else.
-        soft.sort_by_key(|blocker| blocker.text != "Requirements are unverified");
-        Ok(FinalCheck { soft, base_failures })
+        notes.sort_by_key(|blocker| blocker.kind != BlockerKind::RequirementsUnverified);
+        Ok(FinalCheck { problems, notes, base_failures })
     }
 
     /// The checks behind autopilot's final approval, and the record of it. The caller holds the task's
@@ -101,8 +119,20 @@ impl Engine {
         let check = self.autopilot_final_check(state, drift)?;
         let sha = state.task.current_sha.clone();
         self.update_autopilot_task(state.task.id, |marker| marker.approved_sha = sha.clone())?;
-        let data = json!({"sha": sha, "listedInPullRequest": texts(check.soft)});
-        state.log("Final approval by autopilot: nothing serious stands in the way", None, "info", Some(data));
+        let mut data = json!({"sha": sha, "listedInPullRequest": texts(check.notes)});
+        let (message, level) = if self.unattended_mode() {
+            let passed_over = texts(check.problems);
+            data["passedOver"] = json!(passed_over);
+            if passed_over.is_empty() {
+                ("Final approval by autopilot in unattended mode. No problems were passed over".into(), "info")
+            } else {
+                let passed_over = passed_over.join("; ");
+                (format!("Final approval by autopilot in unattended mode. Passed over: {passed_over}"), "warning")
+            }
+        } else {
+            ("Final approval by autopilot: nothing serious stands in the way".into(), "info")
+        };
+        state.log(message, None, level, Some(data));
         Ok(())
     }
 
@@ -118,10 +148,26 @@ impl Engine {
             // The person stepped in meanwhile, or switched autopilot off.
             Err(_) if !self.still_needs_draft_pr(state)? => Ok(()),
             Err(error) => {
-                let reason = format!("Autopilot handed this task back: {error}");
+                let mut reason = format!("Autopilot handed this task back: {error}");
+                let passed_over = self.passed_over(state.key())?;
+                if !passed_over.is_empty() {
+                    let approved = format!(". It was approved in unattended mode in spite of: {passed_over}");
+                    reason = reason.trim_end_matches('.').to_string() + &approved;
+                }
                 self.release_from_autopilot(state.key(), &reason).await.map(drop)
             }
         }
+    }
+
+    /// The problems unattended mode did not stop for. The person has to know them before opening the
+    /// pull request by hand.
+    fn passed_over(&self, key: &str) -> Result<String, WorkflowError> {
+        if !self.unattended_mode() {
+            return Ok(String::new());
+        }
+        let mut listed = self.final_check(key)?.0;
+        listed.retain(|blocker| blocker.class == BlockerClass::Listed);
+        Ok(texts(listed).join("; "))
     }
 
     fn still_needs_draft_pr(&self, state: &TaskState) -> Result<bool, WorkflowError> {
@@ -185,7 +231,8 @@ impl Engine {
         let mut assumptions = clipped(documents.get("assumptions").map_or("", String::as_str), MAX_TEXT_CHARS);
         assumptions += &format!("\n\n{}", bullets(&implementation["assumptions"]));
 
-        let mut body = format!(
+        let mut body = not_ready(&check.problems);
+        body += &format!(
             "**Opened by AgentFlow's Jira autopilot for {link}.** It gave the final approval itself, so no person has \
              reviewed this change yet.\n"
         );
@@ -299,12 +346,42 @@ pub(super) fn newest_result<'a>(state: &'a TaskState, node_key: &str) -> &'a Val
     run.map_or(&Value::Null, |run| &run.result.0)
 }
 
+/// The warning a pull request with problems opens with, the worst first.
+fn not_ready(problems: &[Blocker]) -> String {
+    if problems.is_empty() {
+        return String::new();
+    }
+    let short = |text: &String| clipped(&text.split_whitespace().collect::<Vec<_>>().join(" "), 300);
+    let lines = problems.iter().map(|problem| {
+        let details: Vec<String> = problem.details.iter().map(short).collect();
+        let heading = match problem.kind {
+            BlockerKind::OpenFindings => {
+                let findings = details.iter().map(|finding| format!("- Open review finding {finding}\n"));
+                return findings.collect::<String>();
+            }
+            BlockerKind::TestsFailed => "Tests fail, and nobody showed that all of them failed before this change",
+            BlockerKind::VerificationFailed => "AgentFlow's own verification failed",
+            _ => &problem.text,
+        };
+        match details.as_slice() {
+            [] => format!("- {heading}\n"),
+            [only] => format!("- {heading}: {only}\n"),
+            several => format!("- {heading}:\n  - {}\n", several.join("\n  - ")),
+        }
+    });
+    format!(
+        "**Not ready to merge.** Autopilot ran unattended and did not stop for these problems. Check them before \
+         anything else:\n\n{}\n",
+        lines.collect::<String>()
+    )
+}
+
 /// What the person should look at before anything else, the most important first.
 fn attention(check: &FinalCheck, assessment: &Value, implementation: &Value) -> String {
     let mut lines = Vec::new();
-    for blocker in &check.soft {
-        lines.push(match blocker.text.as_str() {
-            "Tests failed" => {
+    for blocker in &check.notes {
+        lines.push(match blocker.kind {
+            BlockerKind::TestsFailed => {
                 let failures = check.base_failures.iter().map(|failure| {
                     let evidence = failure.evidence.split_whitespace().collect::<Vec<_>>().join(" ");
                     format!("\n  - {}: {}", failure.test, clipped(&evidence, 300))
@@ -314,21 +391,21 @@ fn attention(check: &FinalCheck, assessment: &Value, implementation: &Value) -> 
                     failures.collect::<String>()
                 )
             }
-            "Independent checkpoint verification is missing or failed" => {
+            BlockerKind::NoCommands => {
                 "- AgentFlow did not run any tests itself: no verification commands are configured".into()
             }
-            "Assessment contains outstanding uncertainty" => {
+            BlockerKind::Uncertainty => {
                 let doubts = bullets(&assessment["outstandingUncertainty"]);
                 format!("- The final check left these points open:\n  {}", doubts.replace('\n', "\n  "))
             }
-            "Test results are unverified" => {
+            BlockerKind::TestsUnverified => {
                 let notes = implementation["tests"]["notes"].as_str().unwrap_or("no test results were reported");
                 format!("- The test results are not confirmed: {}", clipped(notes, 300))
             }
-            "Requirements are unverified" => {
+            BlockerKind::RequirementsUnverified => {
                 "- The final check did not confirm that this does everything the ticket asks for".into()
             }
-            other => format!("- {other}"),
+            _ => format!("- {}", blocker.text),
         });
     }
     lines.join("\n")

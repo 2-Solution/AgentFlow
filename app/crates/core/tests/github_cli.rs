@@ -8,6 +8,26 @@ async fn test_cli_reports_missing_or_logged_out_gh_as_unavailable() {
     let settings = GitHubConfig { command: "nonexistent-agentflow-fixture-gh".into(), ..Default::default() };
     assert!(GitHubCli::call(&settings, &["pr", "list"]).await.unwrap_err().unavailable);
 }
+/// AgentFlow opens drafts and nothing else: it never marks one ready, merges one or opens a ready one.
+#[test]
+fn test_no_command_can_open_a_ready_pull_request() {
+    fn sources(dir: &std::path::Path, found: &mut String) {
+        for entry in std::fs::read_dir(dir).unwrap().map(|entry| entry.unwrap().path()) {
+            if entry.is_dir() {
+                sources(&entry, found);
+            } else {
+                found.push_str(&std::fs::read_to_string(&entry).unwrap());
+            }
+        }
+    }
+    let mut code = String::new();
+    sources(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut code);
+    let mut commands: Vec<&str> =
+        code.split("[\"pr\", ").skip(1).map(|rest| rest.split(", \"--repo\"").next().unwrap()).collect();
+    commands.iter_mut().for_each(|command| *command = command.split(", url").next().unwrap());
+    commands.sort();
+    assert_eq!(commands, ["\"create\", \"--draft\"", "\"edit\"", "\"list\"", "\"view\""]);
+}
 #[cfg(windows)]
 #[tokio::test]
 async fn test_cli_lists_same_repo_prs_only_and_disables_prompts() {

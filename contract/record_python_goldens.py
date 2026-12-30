@@ -60,7 +60,7 @@ CONFIG_CASES: list[tuple[str, object]] = [
                         "commands": [["npm", "ci"], ["dotnet", "restore"]], "timeoutSeconds": 600},
         "~/other": {}}}}),
     ("automatic-retries", {"workflow": {"maxAutomaticRetries": 3}}),
-    ("jira-autopilot", {"jira": {"autopilot": {"draftPullRequests": True, "askReporter": True,
+    ("jira-autopilot", {"jira": {"autopilot": {"draftPullRequests": True, "askReporter": True, "unattended": True,
         "statuses": ["To Do", "Ready"], "issueTypes": ["Bug", "Task"], "pickupLabel": "agentflow", "skipLabel": None, "maxTasks": 10,
         "rules": [{"epic": "Billing", "projects": ["billing", "shared-api"], "baseBranch": "release/next"},
                   {"epic": "Accounts", "projects": ["accounts"]}]}}}),

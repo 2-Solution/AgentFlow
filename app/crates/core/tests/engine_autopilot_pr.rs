@@ -41,6 +41,8 @@ struct Hub {
     refuses: Mutex<bool>,
     /// gh reports a failure although GitHub made the pull request.
     fails_after: Mutex<bool>,
+    /// The app closes while gh runs: before or after GitHub makes the pull request.
+    hangs: Mutex<Option<&'static str>>,
     created: Mutex<Vec<(String, String, String)>>,
 }
 
@@ -68,7 +70,14 @@ impl GitHubSource for Hub {
         if *self.refuses.lock().unwrap() {
             return Err(GitHubError::lookup("drafts are not available here"));
         }
+        let hangs = *self.hangs.lock().unwrap();
+        if hangs == Some("before") {
+            std::future::pending::<()>().await;
+        }
         self.prs.lock().unwrap().push(pr(URL, "OPEN", true));
+        if hangs == Some("after") {
+            std::future::pending::<()>().await;
+        }
         if *self.fails_after.lock().unwrap() {
             return Err(GitHubError::lookup("gh timed out"));
         }
@@ -602,6 +611,449 @@ async fn test_a_long_text_still_fits_github() {
     rig.round().await;
     rig.round().await;
     assert!(rig.body().chars().count() < 65_536 && rig.body().contains("[...]"));
+}
+
+// unattended ------------------------------------------------------------------------------------
+
+type Change = fn(&Rig);
+
+async fn unattended() -> Rig {
+    let rig = rig().await;
+    rig.h.configure(|config| config.jira.autopilot.unattended = true);
+    rig
+}
+
+fn finding(rig: &Rig, id: &str, severity: &str, title: &str) {
+    rig.sql(&format!(
+        "INSERT INTO review_findings (task_id, finding_id, type, iteration, severity, blocking, title, file, line, \
+         status, created_at, occurrence) SELECT id, '{id}', 'code-review', review_iteration, '{severity}', 1, \
+         '{title}', 'src/fee.rs', 12, 'open', created_at, 1 FROM tasks"
+    ));
+}
+
+fn events(rig: &Rig) -> Vec<Value> {
+    rig.h.engine.snapshot("TEST-1").unwrap()["events"].as_array().unwrap().clone()
+}
+
+/// Each of these alone stops the task when a person is there, and is only listed when nobody is.
+#[tokio::test]
+async fn test_unattended_lists_problems_that_otherwise_stop_the_task() {
+    let problems: [(&str, Change); 9] = [
+        ("Refunds.Cash", |rig| rig.failing(&["Refunds.Cash"], json!([]))),
+        ("1 test(s) fail", |rig| {
+            rig.implemented(
+                json!({"tests": {"executed": 2, "passed": 1, "failed": 1}}),
+                json!({"sha": SHA, "commands": [{"exitCode": 0}], "passed": true}),
+            )
+        }),
+        ("`cargo test` (exit code 101)", |rig| {
+            let ran = json!([{"command": ["cargo", "build"], "exitCode": 0},
+                {"command": ["cargo", "test"], "exitCode": 101}]);
+            rig.implemented(implementation(), json!({"sha": SHA, "commands": ran, "passed": false}))
+        }),
+        ("could not be run to the end (TimeoutError)", |rig| {
+            rig.implemented(implementation(), json!({"sha": SHA, "passed": false, "error": "TimeoutError"}))
+        }),
+        ("Overall risk is high", |rig| final_says(rig, json!({"overallRisk": "HIGH"}))),
+        ("Security risk is high: HIGH: a new endpoint", |rig| {
+            final_says(rig, json!({"securityRisk": "HIGH: a new endpoint"}))
+        }),
+        ("Regression risk is high", |rig| final_says(rig, json!({"regressionRisk": "HIGH"}))),
+        ("CODE-001 (high): Broken fee, `src/fee.rs:12`", |rig| finding(rig, "CODE-001", "high", "Broken fee")),
+        ("CODE-002 (medium)", |rig| finding(rig, "CODE-002", "medium", "Broken")),
+    ];
+    for (text, change) in problems {
+        let attended = rig().await;
+        change(&attended);
+        attended.round().await;
+        attended.round().await;
+        assert_eq!((attended.status().as_str(), attended.created().len()), ("ACTIVE", 0), "{text}");
+
+        let rig = unattended().await;
+        change(&rig);
+        rig.round().await;
+        let approval = events(&rig).into_iter().find(|e| e["message"].as_str().unwrap().contains("Final approval"));
+        let approval = approval.unwrap_or_else(|| panic!("{text}: not approved"));
+        let message = approval["message"].as_str().unwrap();
+        assert!(message.contains("by autopilot in unattended mode") && message.contains("Passed over: "), "{message}");
+        assert_eq!(approval["data"]["passedOver"].as_array().unwrap().len(), 1, "{approval}");
+        assert!(!events(&rig).iter().any(|e| e["message"].as_str().unwrap().contains("Human")));
+        rig.round().await;
+
+        assert_eq!((rig.status().as_str(), rig.created().len()), ("PR_CREATED", 1), "{text}");
+        let body = rig.body();
+        assert!(body.starts_with("**Not ready to merge.**"), "{body}");
+        assert!(body.split("**Opened by AgentFlow").next().unwrap().contains(text), "{text}: {body}");
+        let approved = rig.h.engine.snapshot("TEST-1").unwrap();
+        let notice = &notices(&approved, &["READY_FOR_PR".into()], false)["pr:draft"].summary;
+        assert!(notice.contains("1 problem.") && notice.contains("not ready to merge"), "{notice}");
+    }
+}
+
+/// With any of these nobody knows what would be pushed, or whether it is what was asked for.
+#[tokio::test]
+async fn test_unattended_still_stops_when_the_change_is_not_the_reviewed_one() {
+    let stops: [(&str, Change); 11] = [
+        ("commands that never ran", |rig| {
+            rig.h.add_run(spec::IMPLEMENTER, "COMPLETED", Some(implementation()));
+        }),
+        ("commands run on another commit", |rig| {
+            rig.implemented(implementation(), json!({"sha": "b".repeat(40), "commands": [], "passed": false}))
+        }),
+        ("an empty assessment", |rig| final_says(rig, json!({"taskSummary": ""}))),
+        ("an open question in the plan", |rig| {
+            rig.h.add_run(spec::ARCHITECT, "COMPLETED", Some(json!({"openQuestions": ["Which fee?"]})));
+        }),
+        ("a question an agent asked", |rig| {
+            rig.sql(
+                "INSERT INTO agent_questions (uid, task_id, node_run_id, role, message, answered, created_at, choices, \
+                 decision) SELECT 'q', t.id, r.id, 'architect', 'Which fee?', 0, t.created_at, '[]', 'null' FROM tasks t \
+                 JOIN node_runs r ON r.task_id = t.id LIMIT 1",
+            )
+        }),
+        ("a code review of an older commit", |rig| older_review(rig, spec::CODE_REVIEW)),
+        ("a security review of an older commit", |rig| older_review(rig, spec::SECURITY_REVIEW)),
+        ("a failed review", |rig| {
+            rig.h.add_run(spec::SECURITY_REVIEW, "FAILED", None);
+        }),
+        ("changed requirements", |rig| {
+            std::fs::write(rig.h.task_dir().join("TEST-1/requirements/requirements.md"), "Something else").unwrap()
+        }),
+        ("no requirements approval", |rig| rig.sql("DELETE FROM requirements_approvals")),
+        ("a commit after the review", |rig| {
+            rig.h.git.returns("head_sha", Outcome::Ok(json!("b".repeat(40))));
+        }),
+    ];
+    for (name, change) in stops {
+        let rig = unattended().await;
+        // Together with something it would only list.
+        final_says(&rig, json!({"overallRisk": "HIGH"}));
+        change(&rig);
+        rig.round().await;
+        rig.round().await;
+        assert_eq!((rig.status().as_str(), rig.created().len()), ("ACTIVE", 0), "{name}");
+        assert_eq!(rig.h.git.calls_of("push_branch").len(), 0, "{name}");
+    }
+}
+
+/// After an approval that passed problems over, the person who has to open the pull request is told them.
+#[tokio::test]
+async fn test_unattended_stops_when_the_push_or_the_draft_fails() {
+    let failures: [(&str, Change, usize); 3] = [
+        ("Pushing failed", |rig| rig.h.git.returns("push_branch", Outcome::Failed("Pushing failed.".into())), 0),
+        ("drafts are not available here", |rig| *rig.hub.refuses.lock().unwrap() = true, 1),
+        ("branch", |rig| rig.h.git.returns("branch_sha", Outcome::Ok(json!("b".repeat(40)))), 0),
+    ];
+    for (text, change, tried) in failures {
+        let rig = unattended().await;
+        final_says(&rig, json!({"securityRisk": "HIGH"}));
+        rig.round().await;
+        change(&rig);
+        for _ in 0..3 {
+            rig.round().await;
+        }
+        assert_eq!((rig.status().as_str(), rig.active()), ("READY_FOR_PR", false), "{text}");
+        assert_eq!((rig.created().len(), rig.hub.prs.lock().unwrap().len()), (tried, 0), "{text}");
+        let message = rig.message();
+        assert!(message.contains(text) && message.contains("in spite of: Security risk is high"), "{message}");
+    }
+}
+
+/// A stage that did not finish leaves the final approval out of reach, and nothing starts it again.
+#[tokio::test]
+async fn test_unattended_leaves_a_stopped_stage_to_the_person() {
+    for state in ["FAILED", "INTERRUPTED"] {
+        for stage in [spec::IMPLEMENTER, spec::SECURITY_REVIEW, spec::FINAL_ARCHITECT] {
+            let rig = unattended().await;
+            rig.sql(&format!(
+                "UPDATE workflow_nodes SET state = 'PENDING' WHERE key = 'ready_for_pr';
+                 UPDATE workflow_nodes SET state = '{state}' WHERE key = '{stage}'"
+            ));
+            let runs = rig.h.load().runs.len();
+            rig.round().await;
+            rig.round().await;
+            assert_eq!((rig.status().as_str(), rig.created().len()), ("ACTIVE", 0), "{stage} {state}");
+            assert_eq!((node_state(&rig, stage).as_str(), rig.h.load().runs.len()), (state, runs));
+        }
+    }
+}
+
+/// Verification that leaves files behind fails the stage before anything is reviewed.
+#[tokio::test]
+async fn test_unattended_stops_when_verification_changes_the_checkout() {
+    let rig = unattended().await;
+    rig.sql("UPDATE workflow_nodes SET state = 'PENDING' WHERE key NOT IN ('architect', 'requirements_gate')");
+    rig.h.git.returns("checkpoint", Outcome::Ok(json!([SHA, true])));
+    rig.h.git.returns("is_dirty", Outcome::Ok(json!(true)));
+    let run = rig.h.add_run(spec::IMPLEMENTER, "RUNNING", None);
+    let Value::Object(result) = json!({"status": "completed", "tests": {"executed": 1, "passed": 1, "failed": 0}})
+    else {
+        unreachable!()
+    };
+    let answer = rig.h.engine.agent_complete("TEST-1", "implementer", Some(run), result).await;
+    assert!(format!("{answer:?}").contains("Verification changed the checkpoint"), "{answer:?}");
+    rig.round().await;
+    rig.round().await;
+    assert_ne!(node_state(&rig, spec::IMPLEMENTER), "COMPLETED");
+    assert_eq!(node_state(&rig, spec::CODE_REVIEW), "PENDING");
+    assert_eq!((rig.status().as_str(), rig.created().len()), ("ACTIVE", 0));
+}
+
+fn older_review(rig: &Rig, node: &str) {
+    rig.sql(&format!(
+        "UPDATE node_runs SET expected_sha = 'old' WHERE node_id = (SELECT id FROM workflow_nodes WHERE key = '{node}')"
+    ))
+}
+
+/// The smaller doubts are no problems in either mode: the pull request is the same.
+#[tokio::test]
+async fn test_smaller_doubts_give_the_same_draft_with_and_without_unattended() {
+    let doubts: [Change; 7] = [
+        |rig| rig.implemented(implementation(), json!({"sha": SHA, "commands": [], "passed": false})),
+        |rig| {
+            rig.implemented(
+                json!({"tests": {"notes": "Nothing to run"}}),
+                json!({"sha": SHA, "commands": [{"exitCode": 0}], "passed": true}),
+            )
+        },
+        |rig| rig.failing(&["Fees.Card"], json!([{"test": "Fees.Card", "evidence": "Same timeout at abc123"}])),
+        |rig| final_says(rig, json!({"requirementsVerified": false})),
+        |rig| final_says(rig, json!({"outstandingUncertainty": ["Rounding on refunds"]})),
+        |rig| rig.h.git.returns("dirty_paths", Outcome::Ok(json!([" M notes.txt"]))),
+        |rig| rig.sql("UPDATE autopilot_tasks SET ticket_digest = 'of the old text'"),
+    ];
+    for (index, change) in doubts.into_iter().enumerate() {
+        let mut bodies = Vec::new();
+        for rig in [rig().await, unattended().await] {
+            change(&rig);
+            rig.round().await;
+            rig.round().await;
+            assert_eq!(rig.status(), "PR_CREATED", "{index}");
+            let snapshot = rig.h.engine.snapshot("TEST-1").unwrap();
+            let notice = &notices(&snapshot, &["READY_FOR_PR".into()], false)["pr:draft"].summary;
+            assert!(!notice.contains("problem"), "{notice}");
+            bodies.push(rig.body());
+        }
+        assert!(
+            bodies[0].starts_with("**Opened by AgentFlow") && bodies[0].contains("## Check first"),
+            "{}",
+            bodies[0]
+        );
+        assert_eq!(bodies[0], bodies[1], "{index}");
+    }
+}
+
+#[tokio::test]
+async fn test_the_worst_problem_comes_first() {
+    let rig = unattended().await;
+    rig.implemented(
+        json!({"tests": {"executed": 2, "passed": 1, "failed": 1, "failures": ["Refunds.Cash"]}}),
+        json!({"sha": SHA, "commands": [{"command": ["cargo", "test"], "exitCode": 1}], "passed": false}),
+    );
+    final_says(
+        &rig,
+        json!({"overallRisk": "HIGH", "regressionRisk": "HIGH", "securityRisk": "HIGH", "requirementsVerified": false}),
+    );
+    finding(&rig, "CODE-001", "medium", "Slow");
+    finding(&rig, "SEC-001", "critical", "Leaks a token");
+    rig.round().await;
+    rig.round().await;
+
+    let body = rig.body();
+    let order = [
+        "SEC-001",
+        "CODE-001",
+        "Security risk",
+        "Refunds.Cash",
+        "`cargo test`",
+        "Overall risk",
+        "Regression risk",
+        "**Opened by AgentFlow",
+        "did not confirm that this does everything",
+    ];
+    let at: Vec<usize> = order.iter().map(|part| body.find(part).unwrap_or_else(|| panic!("{part}: {body}"))).collect();
+    assert!(at.is_sorted(), "{at:?}: {body}");
+    let snapshot = rig.h.engine.snapshot("TEST-1").unwrap();
+    assert!(notices(&snapshot, &["READY_FOR_PR".into()], false)["pr:draft"].summary.contains("7 problems."));
+}
+
+/// Both reviews of the current round finish, the code review with `findings`.
+async fn reviewed(rig: &Rig, code: Value) {
+    rig.h.with_task(|state| {
+        for key in [spec::CODE_REVIEW, spec::SECURITY_REVIEW] {
+            let node = state.node_index(key).unwrap();
+            state.nodes[node].iteration = state.task.review_iteration;
+        }
+    });
+    for (node, role, result) in [
+        (spec::CODE_REVIEW, "code_reviewer", code),
+        (spec::SECURITY_REVIEW, "security_reviewer", json!({"reviewedSha": SHA})),
+    ] {
+        let run = rig.h.add_run(node, "RUNNING", None);
+        let Value::Object(result) = result else { unreachable!() };
+        let answer = rig.h.engine.agent_complete("TEST-1", role, Some(run), result).await.unwrap();
+        assert_eq!(answer["ok"], true, "{answer}");
+    }
+}
+
+fn broken(again: bool) -> Value {
+    let mut review =
+        json!({"reviewedSha": SHA, "findings": [{"title": "Broken fee", "severity": "high", "blocking": true}]});
+    if again {
+        review["findings"][0]["priorId"] = json!("CODE-001");
+        review["priorFindings"] = json!([{"id": "CODE-001", "status": "not_fixed", "evidence": "src/fee.rs:12"}]);
+    }
+    review
+}
+
+fn limit(rig: &Rig, rounds: i64) {
+    rig.sql(&format!("UPDATE tasks SET max_review_iterations = {rounds}"));
+    rig.sql(
+        "UPDATE workflow_nodes SET state = 'PENDING' WHERE key IN ('consolidate', 'final_architect', 'ready_for_pr')",
+    );
+}
+
+fn node_state(rig: &Rig, key: &str) -> String {
+    rig.h.load().node(key).unwrap().state.clone()
+}
+
+/// Every allowed round runs, also after a finding came back for the third time; then the work goes on
+/// with the finding on record as open.
+#[tokio::test]
+async fn test_the_last_fix_round_leads_to_a_draft_that_lists_the_open_findings() {
+    let rig = unattended().await;
+    limit(&rig, 4);
+    for round in 1..=4 {
+        assert_eq!(rig.h.load().task.review_iteration, round);
+        reviewed(&rig, broken(round > 1)).await;
+        assert_eq!(rig.status(), "ACTIVE", "round {round}");
+        let (fixes, last) = (node_state(&rig, spec::IMPLEMENTER) == "READY", round == 4);
+        assert_eq!(fixes, !last, "round {round}");
+        assert_eq!(node_state(&rig, spec::FINAL_ARCHITECT) == "PENDING", !last, "round {round}");
+        rig.sql("UPDATE workflow_nodes SET state = 'COMPLETED' WHERE key = 'implementer'");
+    }
+    let snapshot = rig.h.engine.snapshot("TEST-1").unwrap();
+    let last = snapshot["findings"].as_array().unwrap().iter().find(|f| f["iteration"] == 4).unwrap();
+    assert_eq!((&last["status"], &last["resolvedAt"]), (&json!("open"), &Value::Null));
+    assert_eq!(rig.h.load().task.review_iteration, 4);
+
+    let run = rig.h.add_run(spec::FINAL_ARCHITECT, "RUNNING", None);
+    let mut result = assessment();
+    result["status"] = json!("completed");
+    let Value::Object(result) = result else { unreachable!() };
+    rig.h.engine.agent_complete("TEST-1", "architect", Some(run), result).await.unwrap();
+    rig.round().await;
+    rig.round().await;
+
+    assert_eq!(rig.status(), "PR_CREATED", "{:?}", rig.h.engine.snapshot("TEST-1").unwrap()["blockers"]);
+    let body = rig.body();
+    assert!(body.starts_with("**Not ready to merge.**") && body.contains("CODE-001 (high): Broken fee"), "{body}");
+}
+
+#[tokio::test]
+async fn test_the_last_fix_round_goes_to_the_person_unless_this_task_runs_unattended() {
+    type Setup = fn(&Rig);
+    let attended: [(&str, Setup); 4] = [
+        ("switched off", |rig| rig.h.configure(|config| config.jira.autopilot.unattended = false)),
+        ("no drafts", |rig| rig.h.configure(|config| config.jira.autopilot.draft_pull_requests = false)),
+        ("autopilot off", |rig| rig.h.configure(|config| config.jira.autopilot.enabled = false)),
+        ("taken over", |rig| rig.sql("UPDATE autopilot_tasks SET released_at = '2026-01-01 00:00:00.000000'")),
+    ];
+    for (name, setup) in attended {
+        let rig = unattended().await;
+        limit(&rig, 1);
+        setup(&rig);
+        reviewed(&rig, broken(false)).await;
+        assert_eq!(rig.status(), "NEEDS_HUMAN_REVIEW", "{name}");
+        assert_eq!(node_state(&rig, spec::FINAL_ARCHITECT), "PENDING", "{name}");
+    }
+    // A task a person created never has the marker.
+    let rig = unattended().await;
+    limit(&rig, 1);
+    rig.sql("DELETE FROM autopilot_tasks");
+    reviewed(&rig, broken(false)).await;
+    assert_eq!(rig.status(), "NEEDS_HUMAN_REVIEW");
+}
+
+/// Approved with problems, then switched off: pushing them is no longer what the person wants.
+#[tokio::test]
+async fn test_switching_unattended_off_before_the_push_hands_the_task_back() {
+    let rig = unattended().await;
+    final_says(&rig, json!({"securityRisk": "HIGH"}));
+    rig.round().await;
+    assert_eq!(rig.status(), "READY_FOR_PR");
+    rig.h.configure(|config| config.jira.autopilot.unattended = false);
+    rig.round().await;
+    assert_eq!((rig.status().as_str(), rig.active(), rig.created().len()), ("READY_FOR_PR", false, 0));
+    assert_eq!(rig.h.git.calls_of("push_branch").len(), 0);
+    assert!(rig.message().contains("Security risk is high"), "{}", rig.message());
+}
+
+/// The app closes after approving, after pushing, or after GitHub made the draft but before it was saved.
+#[tokio::test]
+async fn test_a_restart_never_opens_a_second_draft() {
+    for closes in [None, Some("before"), Some("after")] {
+        let rig = unattended().await;
+        final_says(&rig, json!({"overallRisk": "HIGH"}));
+        rig.round().await;
+        assert_eq!(rig.status(), "READY_FOR_PR");
+        if closes.is_some() {
+            *rig.hub.hangs.lock().unwrap() = closes;
+            let round = rig.h.engine.autopilot_round(false);
+            assert!(tokio::time::timeout(Duration::from_secs(1), round).await.is_err());
+            assert_eq!(rig.h.git.calls_of("push_branch").len(), 1);
+            *rig.hub.hangs.lock().unwrap() = None;
+        }
+
+        let engine = rig.h.restarted();
+        engine.set_github_source(rig.hub.clone());
+        engine.recover().await.unwrap();
+        for _ in 0..3 {
+            engine.autopilot_round(false).await;
+        }
+
+        assert_eq!(rig.status(), "PR_CREATED", "{closes:?}");
+        assert_eq!(rig.hub.prs.lock().unwrap().len(), 1, "{closes:?}");
+        assert!(rig.hub.prs.lock().unwrap()[0].is_draft);
+    }
+}
+
+#[tokio::test]
+async fn test_unattended_needs_draft_pull_requests() {
+    let rig = rig().await;
+    let file = rig.h.tmp().join("config.json");
+    std::fs::write(&file, "{}").unwrap();
+    rig.h.configure(|config| config.jira.autopilot.draft_pull_requests = false);
+    let put = async |change: Value| rig.h.route("PUT", "/api/jira/autopilot", Some(change)).await;
+
+    let (code, body) = put(json!({"unattended": true})).await;
+    assert_eq!(code, 409);
+    assert!(body["detail"].as_str().unwrap().contains("draft pull request"), "{body}");
+    let (code, _) = put(json!({"unattended": true, "draftPullRequests": false})).await;
+    assert_eq!(code, 409);
+    assert!(!rig.h.config().jira.autopilot.unattended);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "{}");
+
+    let (code, body) = put(json!({"unattended": true, "draftPullRequests": true})).await;
+    assert_eq!((code, &body["unattended"], &body["unattendedProblem"]), (200, &json!(true), &Value::Null));
+    assert!(rig.h.config().jira.autopilot.unattended);
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(saved["jira"]["autopilot"], json!({"draftPullRequests": true, "unattended": true}));
+
+    // Drafts switched off later: it has no effect, and Settings says so.
+    let (code, body) = put(json!({"draftPullRequests": false})).await;
+    assert_eq!((code, &body["unattended"]), (200, &json!(true)));
+    assert!(body["unattendedProblem"].as_str().unwrap().contains("draft pull request"), "{body}");
+    let (code, body) = put(json!({"unattended": false})).await;
+    assert_eq!((code, &body["unattendedProblem"]), (200, &Value::Null));
+
+    rig.h.configure(|config| {
+        config.jira.autopilot.draft_pull_requests = true;
+        config.github.pr_sync = false;
+    });
+    let (code, body) = put(json!({"unattended": true})).await;
+    assert_eq!(code, 409);
+    assert!(body["detail"].as_str().unwrap().contains("github.prSync"), "{body}");
 }
 
 // two repositories -------------------------------------------------------------------------------

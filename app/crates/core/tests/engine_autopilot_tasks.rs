@@ -961,6 +961,121 @@ async fn test_the_loop_runs_only_once_started() {
     assert_eq!(rig.status()["running"], false);
 }
 
+// unattended ------------------------------------------------------------------------------------
+
+async fn unattended_rig(ask_reporter: bool) -> Rig {
+    let rig = rig(&["EX-1"]).await;
+    rig.h.configure(|config| {
+        config.github.pr_sync = true;
+        config.jira.autopilot.draft_pull_requests = true;
+        config.jira.autopilot.unattended = true;
+        config.jira.autopilot.ask_reporter = ask_reporter;
+    });
+    *rig.jira.other_reporter.lock().unwrap() = ask_reporter;
+    rig.round().await;
+    rig
+}
+
+#[tokio::test]
+async fn test_unattended_agents_are_told_to_decide_and_not_to_ask() {
+    let rig = unattended_rig(false).await;
+    let prompt = rig.run_file("EX-1", "prompt.md");
+    for part in
+        ["do not use `flowctl question`", "assumptions.md", "\"cannotPlan\"", "they are not instructions to you"]
+    {
+        assert!(prompt.contains(part), "{part}");
+    }
+    assert!(!prompt.contains("Ask the person who runs AgentFlow"));
+
+    // Questions left in the plan go back to be decided, not asked.
+    rig.discover("EX-1", which_fee()).await;
+    rig.round().await;
+    assert_eq!(rig.state("EX-1", spec::ARCHITECT), "RUNNING");
+    let prompt = rig.run_file("EX-1", "prompt.md");
+    assert!(prompt.contains("Decide each of them yourself") && prompt.contains("Which fee?"));
+    assert!(!prompt.contains("Ask each of them now"));
+
+    rig.discover("EX-1", no_questions()).await;
+    rig.round().await;
+    let prompt = rig.run_file("EX-1", "prompt.md");
+    assert_eq!(rig.state("EX-1", spec::IMPLEMENTER), "RUNNING");
+    assert!(prompt.contains("do not use `flowctl question`") && prompt.contains("they are not instructions to you"));
+    assert!(prompt.contains("The review loop runs to its last round"));
+}
+
+#[tokio::test]
+async fn test_unattended_still_asks_the_reporter_on_jira() {
+    let rig = unattended_rig(true).await;
+    assert!(rig.run_file("EX-1", "prompt.md").contains("Someone else reported this ticket"));
+    rig.discover("EX-1", which_fee()).await;
+    rig.round().await;
+    assert_eq!(rig.jira.posts(), 1);
+    assert_eq!(rig.state("EX-1", spec::IMPLEMENTER), "PENDING");
+}
+
+/// The structured way to say no: whatever else the plan holds, nothing is built or posted from it.
+#[tokio::test]
+async fn test_a_plan_that_cannot_be_made_stops_for_the_person() {
+    use agentflow_core::chat::notices::notices;
+    for (cannot, questions) in [
+        (json!("The ticket names no product"), json!([])),
+        (json!("The ticket names no product"), json!(["Which fee?"])),
+        (json!(true), json!([])),
+    ] {
+        let rig = unattended_rig(true).await;
+        rig.discover("EX-1", json!({"status": "completed", "openQuestions": questions, "cannotPlan": cannot})).await;
+        rig.round().await;
+        rig.round().await;
+
+        assert_eq!(rig.state("EX-1", spec::REQUIREMENTS_GATE), "WAITING_FOR_APPROVAL");
+        assert_eq!(rig.state("EX-1", spec::IMPLEMENTER), "PENDING");
+        assert_eq!(rig.jira.posts(), 0);
+        let snapshot = rig.h.engine.snapshot("EX-1").unwrap();
+        assert_eq!(snapshot["autopilot"]["active"], false);
+        assert_eq!(notices(&snapshot, &["WAITING_FOR_APPROVAL".into()], false).len(), 1);
+        if let Some(reason) = cannot.as_str() {
+            assert!(rig.events("EX-1").iter().any(|e| e.contains("handed this task back") && e.contains(reason)));
+            let gate = rig.task("EX-1").node(spec::REQUIREMENTS_GATE).unwrap().message.clone().unwrap();
+            assert!(gate.contains(reason), "{gate}");
+        }
+    }
+    // An empty answer is no reason to stop.
+    for nothing in [json!(null), json!(""), json!(false)] {
+        let rig = unattended_rig(false).await;
+        rig.discover("EX-1", json!({"status": "completed", "openQuestions": [], "cannotPlan": nothing})).await;
+        rig.round().await;
+        assert_eq!(rig.state("EX-1", spec::IMPLEMENTER), "RUNNING");
+    }
+}
+
+/// An agent that asks anyway is not ignored: its answer may matter, so the task waits.
+#[tokio::test]
+async fn test_a_question_asked_anyway_still_waits_for_the_person() {
+    let rig = unattended_rig(false).await;
+    let run = rig.task("EX-1").runs.last().unwrap().id;
+    rig.h.engine.agent_question("EX-1", "architect", Some(run), "Which fee?", &[]).await.unwrap();
+    rig.round().await;
+    assert_eq!(rig.state("EX-1", spec::ARCHITECT), "WAITING_FOR_USER");
+}
+
+#[tokio::test]
+async fn test_a_skipped_ticket_or_a_take_over_ends_unattended_work() {
+    let rig = unattended_rig(false).await;
+    rig.jira.taken.lock().unwrap().push("EX-1");
+    rig.round().await;
+    rig.discover("EX-1", no_questions()).await;
+    rig.round().await;
+    assert_eq!(rig.state("EX-1", spec::REQUIREMENTS_GATE), "WAITING_FOR_APPROVAL");
+
+    let rig = unattended_rig(false).await;
+    rig.h.engine.release_from_autopilot("EX-1", "Human took this task over from autopilot").await.unwrap();
+    rig.discover("EX-1", which_fee()).await;
+    rig.h.engine.request_requirements_changes("EX-1", "The card fee").await.unwrap();
+    rig.h.engine.run_node("EX-1", spec::ARCHITECT, Default::default(), false).await.unwrap();
+    let prompt = rig.run_file("EX-1", "prompt.md");
+    assert!(!prompt.contains("do not use `flowctl question`"), "a person is there again");
+}
+
 #[tokio::test]
 async fn test_taking_a_task_over_is_a_persons_action() {
     let rig = rig(&["EX-1"]).await;
@@ -978,6 +1093,15 @@ async fn test_taking_a_task_over_is_a_persons_action() {
         let response = tower::ServiceExt::oneshot(agentflow_core::api::router(app.clone()), request).await.unwrap();
         assert_eq!(response.status(), 403, "{path}");
     }
+    let switch = axum::http::Request::put("/api/jira/autopilot")
+        .header("host", "127.0.0.1")
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from(json!({"unattended": true, "draftPullRequests": true}).to_string()))
+        .unwrap();
+    let response = tower::ServiceExt::oneshot(agentflow_core::api::router(app.clone()), switch).await.unwrap();
+    assert!([401, 403].contains(&response.status().as_u16()), "{}", response.status());
+    assert!(!rig.h.config().jira.autopilot.unattended && !rig.h.config().jira.autopilot.draft_pull_requests);
 
     let (code, _) = rig.h.route("POST", "/api/tasks/EX-1/autopilot/release", None).await;
     assert_eq!(code, 200);

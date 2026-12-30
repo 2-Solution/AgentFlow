@@ -23,7 +23,16 @@ impl Engine {
         let path = workspace(&state.task).findings_dir.join(format!("consolidated-{iteration:02}.json"));
         crate::workspace::write_json(&path, &json!({"iteration": iteration, "reviewedSha": state.task.current_sha, "blockingCount": blocking.len(), "findings": findings.iter().map(|f| finding_dict(f)).collect::<Vec<_>>()})).map_err(|e| e.to_string())?;
         self.artifact(state, None, "consolidated", &path)?;
-        if !blocking.is_empty() {
+        // Nobody is there to decide, so every allowed round runs before the work goes on as it is.
+        let unattended = self.runs_unattended(state.task.id).map_err(|e| e.to_string())?;
+        if unattended && !blocking.is_empty() && iteration >= state.task.max_review_iterations {
+            let open = blocking.iter().map(|f| f.finding_id.as_str()).collect::<Vec<_>>().join(", ");
+            let message = format!("Iteration {iteration}: {} blocking, last fix round used", blocking.len());
+            state.set_state(node, NodeState::Completed, Some(&message), None);
+            let message = format!("Autopilot goes on unattended after the last fix round. Still open: {open}");
+            state.log(message, None, "warning", None);
+            self.start_final_check(state, iteration).await?;
+        } else if !blocking.is_empty() {
             let implementer = state.node_index(spec::IMPLEMENTER).map_err(|e| e.to_string())?;
             let at_max = iteration >= state.task.max_review_iterations;
             let repeated =
@@ -46,7 +55,7 @@ impl Engine {
             if !upheld.is_empty() {
                 reasons.push(format!("Disputed by the implementer and upheld by the reviewer: {}", upheld.join(", ")));
             }
-            if !reasons.is_empty() {
+            if !reasons.is_empty() && !unattended {
                 state.task.status = "NEEDS_HUMAN_REVIEW".into();
                 let message = format!(
                     "{}. Remaining blocking findings: {}",
@@ -97,12 +106,16 @@ impl Engine {
                 None,
             );
             state.info("Code Review passed and Security Review passed");
-            let final_node = state.node_index(spec::FINAL_ARCHITECT).map_err(|e| e.to_string())?;
-            state.nodes[final_node].checkpoint_sha = state.task.current_sha.clone();
-            state.nodes[final_node].iteration = iteration;
-            state.set_state(final_node, NodeState::Ready, None, None);
-            self.on_ready(state, final_node).await.map_err(|e| e.to_string())?;
+            self.start_final_check(state, iteration).await?;
         }
         Ok(())
+    }
+
+    async fn start_final_check(&self, state: &mut TaskState, iteration: i64) -> Result<(), String> {
+        let final_node = state.node_index(spec::FINAL_ARCHITECT).map_err(|e| e.to_string())?;
+        state.nodes[final_node].checkpoint_sha = state.task.current_sha.clone();
+        state.nodes[final_node].iteration = iteration;
+        state.set_state(final_node, NodeState::Ready, None, None);
+        self.on_ready(state, final_node).await.map_err(|e| e.to_string())
     }
 }

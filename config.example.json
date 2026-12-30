@@ -70,6 +70,7 @@
     "autopilot": {
       "enabled": false,
       "draftPullRequests": false,
+      "unattended": false,
       "statuses": ["To Do"],
       "issueTypes": ["Bug"],
       "pickupLabel": null,

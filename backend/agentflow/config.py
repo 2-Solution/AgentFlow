@@ -240,6 +240,9 @@ class JiraAutopilotConfig(_Model):
     draft_pull_requests: bool = Field(False, alias="draftPullRequests")
     # Post what only a ticket's reporter can answer as a comment on it, and wait for the reply.
     ask_reporter: bool = Field(False, alias="askReporter")
+    # Ask nobody: agents decide for themselves, and problems are listed in the draft PR instead of
+    # stopping the task. Has no effect without `draftPullRequests`.
+    unattended: bool = False
     statuses: list[str] = Field(default_factory=lambda: ["To Do"])
     issue_types: list[str] = Field(default_factory=lambda: ["Bug"], alias="issueTypes")
     # Tickets with this label are picked up whatever their type and sprint; null or empty = no such

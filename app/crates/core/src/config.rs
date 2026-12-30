@@ -485,6 +485,9 @@ pub struct JiraAutopilotConfig {
     /// Post what only a ticket's reporter can answer as a comment on it, and wait for the reply.
     #[serde(alias = "ask_reporter")]
     pub ask_reporter: bool,
+    /// Ask nobody: agents decide for themselves, and problems are listed in the draft PR instead of
+    /// stopping the task. Has no effect without `draft_pull_requests`.
+    pub unattended: bool,
     pub statuses: Vec<String>,
     #[serde(alias = "issue_types")]
     pub issue_types: Vec<String>,
@@ -508,6 +511,7 @@ impl Default for JiraAutopilotConfig {
             enabled: false,
             draft_pull_requests: false,
             ask_reporter: false,
+            unattended: false,
             statuses: vec!["To Do".into()],
             issue_types: vec!["Bug".into()],
             pickup_label: None,

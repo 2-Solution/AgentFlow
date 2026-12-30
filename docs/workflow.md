@@ -12,7 +12,7 @@ launch approvals. Defaults preserve existing routing and leave budgets disabled.
 New tasks default to direct implementation for cohesive changes. Choose Parallel in the New Task
 form for independently owned work. Both routes retain requirements approval, both reviews and
 final human approval. Only [Jira autopilot](configuration.md#jira-autopilot-desktop-app-only), which is off by default,
-approves for you, and only on tasks it created: requirements, and with another switch the final result. In parallel mode, the Architect (in its discovery conversation) splits the approved scope
+approves for you, and only on tasks it created: requirements, and with another switch the final result. Its [unattended mode](configuration.md#unattended) also goes on with problems and lists them in the draft pull request. In parallel mode, the Architect (in its discovery conversation) splits the approved scope
 after requirements approval into focused subtasks for up to three concurrent implementer workers, each with a separate
 context, worktree and Zellij tab. All workers share the Implementer configuration. A final
 implementer integrates their checkpoints and runs combined tests before review. Select the
@@ -115,7 +115,9 @@ Claude Code or Copilot CLI headless, with every tool disabled, on your own login
 
 If the maximum number of review iterations is reached with blocking findings left, or a blocking finding is raised a
 third time, or a reviewer upholds a finding the implementer disputed, the task becomes `NEEDS_HUMAN_REVIEW` and lists
-the remaining findings. You may still run the Implementer manually to continue.
+the remaining findings. You may still run the Implementer manually to continue. Autopilot's
+[unattended](configuration.md#unattended) tasks use every round instead, then go on to the final check with the remaining
+findings still open.
 
 Every step is logged in the task's event log (**Details** drawer → Events).
 

@@ -8,7 +8,7 @@
 //!
 //! What it may touch is decided by the `autopilot_tasks` marker written with the task: a task a
 //! person created never has one. Its agents run without connected services for the task's whole life.
-use super::agents::discovery;
+use super::agents::{cannot_plan, discovery};
 use super::approvals::{ApprovalRequest, Approver};
 use super::automation::{jql_list, skip_label};
 use super::autopilot_questions::{MAX_ASKED, left_open, waits_for_reporter};
@@ -210,15 +210,18 @@ impl Engine {
             return Ok(false);
         }
         if gate == spec::READY_FOR_PR {
-            return Ok(self.autopilot_opens_drafts() && self.final_check(state.key())?.0.iter().all(|b| b.soft));
+            let unattended = self.unattended_mode();
+            return Ok(self.autopilot_opens_drafts()
+                && self.final_check(state.key())?.0.iter().all(|blocker| blocker.passes(unattended)));
         }
         self.requirements_settled(state)
     }
 
-    /// Whether the Architect left nothing to answer. Read from its last run, because questions.json
+    /// Whether the Architect made a plan and left nothing to answer. Read from its last run, because questions.json
     /// keeps the questions of earlier rounds.
     fn requirements_settled(&self, state: &TaskState) -> Result<bool, WorkflowError> {
         let settled = finished_discovery(state)
+            .filter(|result| cannot_plan(result).is_none())
             .and_then(|result| discovery(result).ok())
             .is_some_and(|result| result.open_questions.is_empty());
         let asked: i64 = self.db.session(|tx| {
@@ -376,8 +379,13 @@ impl Engine {
         let draft = task.status == TaskStatus::PrCreated.as_str()
             && marker.approved_sha.is_some()
             && marker.pr_ready_at.is_none();
-        Ok(Some(json!({"ticketKey": marker.ticket_key, "active": active, "handles": handles, "draftPr": draft,
-                       "askedReporter": asked_reporter, "openQuestions": open_questions})))
+        let mut snapshot = json!({"ticketKey": marker.ticket_key, "active": active, "handles": handles,
+            "draftPr": draft, "askedReporter": asked_reporter, "openQuestions": open_questions});
+        if draft {
+            // Nothing the draft lists as a problem changes after it was opened.
+            snapshot["draftProblems"] = json!(self.draft_problems(&task.jira_key)?);
+        }
+        Ok(Some(snapshot))
     }
 
     /// The nodes autopilot is about to approve, start or finish itself.
@@ -424,6 +432,9 @@ impl Engine {
             "draftPullRequests": self.config().jira.autopilot.draft_pull_requests,
             "askReporter": self.config().jira.autopilot.ask_reporter,
             "draftsProblem": self.autopilot_drafts_refusal(),
+            "unattended": self.config().jira.autopilot.unattended,
+            "unattendedProblem": self.config().jira.autopilot.unattended
+                .then(|| self.unattended_refusal(self.config().jira.autopilot.draft_pull_requests)).flatten(),
             "running": self.autopilot_running(),
             "limit": self.config().jira.autopilot.max_tasks,
             "problem": self.autopilot_problem.lock().unwrap_or_else(|p| p.into_inner()).clone(),
@@ -436,6 +447,17 @@ impl Engine {
         (!self.config().github.pr_sync).then_some(
             "Turn on github.prSync in config.json first: without it AgentFlow can't see when you mark a draft ready",
         )
+    }
+
+    /// Why unattended mode cannot work now, given whether draft pull requests are switched on.
+    pub fn unattended_refusal(&self, drafts: bool) -> Option<&'static str> {
+        if !drafts {
+            return Some(
+                "Unattended mode needs the draft pull request switch: the draft is where it lists the problems it \
+                 did not stop for, and your first chance to review",
+            );
+        }
+        self.autopilot_drafts_refusal()
     }
 
     /// Why autopilot cannot be switched on now: no Jira connection, or a stage on a harness whose

@@ -1,7 +1,9 @@
 //! What becomes of the questions an autopilot Architect leaves in its plan. Nobody reviews that plan,
 //! so they never wait at the requirements gate: with `askReporter` on they go to the ticket's reporter
 //! as one Jira comment, and the task waits without an agent until the answer is there. Otherwise the
-//! Architect is sent back to ask them in AgentFlow.
+//! Architect is sent back to ask them in AgentFlow, or in unattended mode to decide them itself. A plan
+//! it says it cannot make goes to the person at once.
+use super::agents::cannot_plan;
 use super::autopilot::finished_discovery;
 use super::states::{NodeState, TaskStatus};
 use super::store::TaskState;
@@ -44,6 +46,12 @@ pub(super) fn left_open(state: &TaskState) -> Option<(i64, Vec<String>)> {
     let architect = state.node(spec::ARCHITECT).ok()?.id;
     let run = state.runs.iter().filter(|run| run.node_id == architect).map(|run| run.id).max()?;
     (!questions.is_empty()).then_some((run, questions))
+}
+
+/// Why the finished Architect says it cannot plan this, while its plan waits.
+fn refused_plan(state: &TaskState) -> Option<String> {
+    let waits = state.node(spec::REQUIREMENTS_GATE).ok()?.state == NodeState::WaitingForApproval.as_str();
+    (waits && state.status() == Some(TaskStatus::Active)).then(|| cannot_plan(finished_discovery(state)?)).flatten()
 }
 
 /// Whether the questions of the Architect's last run are on the ticket.
@@ -143,14 +151,23 @@ impl Engine {
     pub(super) async fn settle_questions(&self, ask_jira: bool) -> Result<(), WorkflowError> {
         let mut failed = Ok(());
         for (state, marker) in self.autopilot_tasks()? {
+            if let Some(reason) = refused_plan(&state) {
+                let reason = format!("Autopilot handed this task back: the Architect could not plan it: {reason}");
+                failed = failed.and(self.release_from_autopilot(state.key(), &reason).await.map(|_| ()));
+                continue;
+            }
             let Some((run, questions)) = left_open(&state) else { continue };
             let settled = if !self.asks_reporter(&marker.ticket_key)? {
-                self.send_back(&state, &format!(
+                let instead = if self.unattended_mode() {
+                    "Nobody can answer the open questions in this plan. Decide each of them yourself, record what you \
+                     chose and why in assumptions.md, update your documents and complete with no `openQuestions`. If no \
+                     reasonable choice exists, complete with `cannotPlan`:"
+                } else {
                     "Nobody reviews this plan, so its open questions reach no one. Ask each of them now with `flowctl \
-                     question`, wait for the answers, update your documents and complete with no `openQuestions`:\n\n{}",
-                    questions.join("\n").chars().take(MAX_REPLY_CHARS).collect::<String>()
-                ))
-                .await
+                     question`, wait for the answers, update your documents and complete with no `openQuestions`:"
+                };
+                let questions: String = questions.join("\n").chars().take(MAX_REPLY_CHARS).collect();
+                self.send_back(&state, &format!("{instead}\n\n{questions}")).await
             } else if ask_jira {
                 self.ask_on_ticket(&state, &marker, run, &questions).await
             } else {
@@ -246,13 +263,20 @@ impl Engine {
     }
 
     /// What the Architect is told about its questions.
-    pub(super) fn question_briefing(&self, ticket: &str) -> Result<String, WorkflowError> {
-        let mut text = String::from(
+    pub(super) fn question_briefing(&self, ticket: &str, unattended: bool) -> Result<String, WorkflowError> {
+        let mut text = String::from(if unattended {
+            "- Nobody reviews your plan before it is implemented. Where the ticket and the code leave something open, \
+             take the safest reasonable reading: the one that changes the least and is easiest to undo. Record each \
+             choice, and why you made it, in assumptions.md.\n\
+             - Only if no reading is reasonable without an answer, add `\"cannotPlan\"` to the JSON you complete with: \
+             one or two sentences on what is missing. Still write every document with what you do know. The task then \
+             stops for the person who runs AgentFlow, so do not use it for a choice you can make.\n"
+        } else {
             "- Nobody reviews your plan before it is implemented. Decide what the ticket and code let you decide and \
              record it as an assumption. Never leave out a question only a person can answer.\n\
              - Ask the person who runs AgentFlow with `flowctl question` while you work, wait for every answer, and \
-             write the answers into your documents before you complete.\n",
-        );
+             write the answers into your documents before you complete.\n"
+        });
         text += if self.asks_reporter(ticket)? {
             "- Someone else reported this ticket. Put what only the reporter can answer (the behaviour they expect, how \
              to reproduce it, what is in scope) in `openQuestions` when you complete, at most five, each understandable \

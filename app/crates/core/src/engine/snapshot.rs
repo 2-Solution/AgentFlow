@@ -241,6 +241,14 @@ impl Engine {
         Ok((final_blockers(task, &loaded, &documents), known))
     }
 
+    /// How many problems the task's draft pull request lists. None of them come from the requirement
+    /// documents, so those are not read: the task list asks this too.
+    pub(super) fn draft_problems(&self, key: &str) -> Result<usize, WorkflowError> {
+        let loaded = self.load_snapshot(key)?;
+        let blockers = final_blockers(&loaded.state.task, &loaded, &Default::default());
+        Ok(blockers.iter().map(Blocker::problems).sum())
+    }
+
     fn load_snapshot(&self, jira_key: &str) -> Result<Loaded, WorkflowError> {
         self.db.session(|tx| {
             let state = TaskState::load(tx, jira_key)?;
@@ -751,21 +759,76 @@ pub fn finding_dict(f: &ReviewFindingRow) -> Value {
     })
 }
 
-/// One thing that stands between the task and Ready for PR. A person can override any of them; Jira
-/// autopilot passes only the `soft` ones, and lists them in the pull request.
+/// What a [`Blocker`] is about, the worst first: the order pull requests list them in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum BlockerKind {
+    OpenFindings,
+    SecurityRisk,
+    TestsFailed,
+    VerificationFailed,
+    OverallRisk,
+    RegressionRisk,
+    RequirementsUnverified,
+    NoCommands,
+    TestsUnverified,
+    Uncertainty,
+    Other,
+}
+
+/// What Jira autopilot does about a [`Blocker`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum BlockerClass {
+    /// A smaller doubt: noted in the pull request.
+    Noted,
+    /// Stops the task, but in unattended mode it is listed on top of the pull request instead.
+    Listed,
+    /// Always stops it: nobody would know what is being pushed, or whether it is what was asked for.
+    Stops,
+}
+
+/// One thing that stands between the task and Ready for PR. A person can override any of them.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Blocker {
+    pub kind: BlockerKind,
+    pub class: BlockerClass,
     pub text: String,
-    pub soft: bool,
+    /// One line for each finding, test or command behind it, when known.
+    pub details: Vec<String>,
 }
 
 impl Blocker {
-    pub fn hard(text: impl Into<String>) -> Self {
-        Blocker { text: text.into(), soft: false }
+    pub fn new(class: BlockerClass, kind: BlockerKind, text: impl Into<String>) -> Self {
+        Blocker { kind, class, text: text.into(), details: Vec::new() }
     }
 
-    pub fn soft(text: impl Into<String>) -> Self {
-        Blocker { text: text.into(), soft: true }
+    pub fn stops(text: impl Into<String>) -> Self {
+        Self::new(BlockerClass::Stops, BlockerKind::Other, text)
+    }
+
+    pub fn noted(kind: BlockerKind, text: impl Into<String>) -> Self {
+        Self::new(BlockerClass::Noted, kind, text)
+    }
+
+    pub fn listed(kind: BlockerKind, text: impl Into<String>, details: Vec<String>) -> Self {
+        Blocker { details, ..Self::new(BlockerClass::Listed, kind, text) }
+    }
+
+    /// Whether autopilot goes on in spite of it.
+    pub fn passes(&self, unattended: bool) -> bool {
+        match self.class {
+            BlockerClass::Noted => true,
+            BlockerClass::Listed => unattended,
+            BlockerClass::Stops => false,
+        }
+    }
+
+    /// How many problems the person will find listed: every open finding is one of its own.
+    pub fn problems(&self) -> usize {
+        match (self.class, self.kind) {
+            (BlockerClass::Listed, BlockerKind::OpenFindings) => self.details.len(),
+            (BlockerClass::Listed, _) => 1,
+            _ => 0,
+        }
     }
 }
 
@@ -819,7 +882,7 @@ fn base_failures(task: &TaskRow, latest: &HashMap<String, &NodeRunRow>) -> Optio
 fn final_blockers(task: &TaskRow, loaded: &Loaded, documents: &indexmap::IndexMap<String, String>) -> Vec<Blocker> {
     let mut blockers = Vec::new();
     if let Err(problem) = rules::check_requirements(loaded.approval.as_ref(), documents) {
-        blockers.push(Blocker::hard(problem));
+        blockers.push(Blocker::stops(problem));
     }
     let latest = latest_runs(loaded);
     let implementation = latest.get(spec::IMPLEMENTER);
@@ -829,21 +892,30 @@ fn final_blockers(task: &TaskRow, loaded: &Loaded, documents: &indexmap::IndexMa
         .filter(|v| !v.is_null());
     let verification = verification.filter(|v| v.get("sha").and_then(Value::as_str) == task.current_sha.as_deref());
     if !verification.is_some_and(|v| truthy(v.get("passed"))) {
-        // No commands are configured, as opposed to commands that failed or never ran.
-        let none = verification.and_then(|v| v.get("commands")?.as_array()).is_some_and(Vec::is_empty);
-        let text = "Independent checkpoint verification is missing or failed".into();
-        blockers.push(Blocker { text, soft: none });
+        let text = "Independent checkpoint verification is missing or failed";
+        blockers.push(match verification {
+            None => Blocker::stops(text),
+            // No commands are configured, as opposed to commands that failed.
+            Some(v) if v["commands"].as_array().is_some_and(Vec::is_empty) => {
+                Blocker::noted(BlockerKind::NoCommands, text)
+            }
+            Some(v) => Blocker::listed(BlockerKind::VerificationFailed, text, failed_commands(v)),
+        });
     }
     let tests = implementation.and_then(|run| run.result.0.get("tests")).filter(|t| truthy(Some(t)));
     match tests {
-        None => blockers.push(Blocker::soft("Test results are unverified")),
+        None => blockers.push(Blocker::noted(BlockerKind::TestsUnverified, "Test results are unverified")),
         Some(tests) => match tests.get("failed").filter(|f| !f.is_null()) {
-            None => blockers.push(Blocker::soft("Test results are unverified")),
+            None => blockers.push(Blocker::noted(BlockerKind::TestsUnverified, "Test results are unverified")),
             Some(failed) if failed.as_f64().unwrap_or(0.0) > 0.0 => {
-                blockers.push(Blocker { text: "Tests failed".into(), soft: base_failures(task, &latest).is_some() })
+                blockers.push(if base_failures(task, &latest).is_some() {
+                    Blocker::noted(BlockerKind::TestsFailed, "Tests failed")
+                } else {
+                    Blocker::listed(BlockerKind::TestsFailed, "Tests failed", failed_tests(tests))
+                })
             }
             Some(_) if !truthy(tests.get("executed")) => {
-                blockers.push(Blocker::soft("No executed tests were reported"))
+                blockers.push(Blocker::noted(BlockerKind::Other, "No executed tests were reported"))
             }
             Some(_) => {}
         },
@@ -859,36 +931,78 @@ fn final_blockers(task: &TaskRow, loaded: &Loaded, documents: &indexmap::IndexMa
         Some(other) => other.to_string(),
     };
     if field("requirementsVerified") != Some(&Value::Bool(true)) {
-        blockers.push(Blocker::soft("Requirements are unverified"));
+        blockers.push(Blocker::noted(BlockerKind::RequirementsUnverified, "Requirements are unverified"));
     }
     if text("taskSummary").trim().is_empty() || text("testsPerformed").trim().is_empty() {
-        blockers.push(Blocker::hard("Assessment evidence is incomplete"));
+        blockers.push(Blocker::stops("Assessment evidence is incomplete"));
     }
-    for (key, label) in [("overallRisk", "Overall"), ("securityRisk", "Security"), ("regressionRisk", "Regression")] {
-        if text(key).trim().to_uppercase().starts_with("HIGH") {
-            blockers.push(Blocker::hard(format!("{label} risk is high")));
+    for (key, label, kind) in [
+        ("overallRisk", "Overall", BlockerKind::OverallRisk),
+        ("securityRisk", "Security", BlockerKind::SecurityRisk),
+        ("regressionRisk", "Regression", BlockerKind::RegressionRisk),
+    ] {
+        let risk = text(key).trim().to_string();
+        if risk.to_uppercase().starts_with("HIGH") {
+            let details = if risk.len() > "HIGH".len() { vec![risk] } else { Vec::new() };
+            blockers.push(Blocker::listed(kind, format!("{label} risk is high"), details));
         }
     }
     let unanswered = loaded.questions.iter().any(|q| !q.answered);
     let discovery_open = latest.get(spec::ARCHITECT).is_some_and(|run| truthy(run.result.0.get("openQuestions")));
     if unanswered || discovery_open {
-        blockers.push(Blocker::hard("Questions remain unanswered"));
+        blockers.push(Blocker::stops("Questions remain unanswered"));
     }
     if truthy(field("outstandingUncertainty")) {
-        blockers.push(Blocker::soft("Assessment contains outstanding uncertainty"));
+        blockers.push(Blocker::noted(BlockerKind::Uncertainty, "Assessment contains outstanding uncertainty"));
     }
     for key in [spec::CODE_REVIEW, spec::SECURITY_REVIEW] {
         let reviewed = latest.get(key).is_some_and(|review| {
             review.state == NodeState::Completed.as_str() && review.expected_sha == task.current_sha
         });
         if !reviewed {
-            blockers.push(Blocker::hard(format!("{key}: current checkpoint has not been reviewed")));
+            blockers.push(Blocker::stops(format!("{key}: current checkpoint has not been reviewed")));
         }
     }
-    if loaded.findings.iter().any(|f| f.iteration == task.review_iteration && f.blocking) {
-        blockers.push(Blocker::hard("Blocking review findings remain"));
+    let open: Vec<&ReviewFindingRow> =
+        loaded.findings.iter().filter(|f| f.iteration == task.review_iteration && f.blocking).collect();
+    if !open.is_empty() {
+        let text = "Blocking review findings remain";
+        blockers.push(Blocker::listed(BlockerKind::OpenFindings, text, finding_lines(open)));
     }
     blockers
+}
+
+/// The commands that did not pass, without their output.
+fn failed_commands(verification: &Value) -> Vec<String> {
+    if let Some(error) = verification["error"].as_str() {
+        return vec![format!("The commands could not be run to the end ({error})")];
+    }
+    let commands = verification["commands"].as_array().into_iter().flatten().filter(|c| c["exitCode"] != 0);
+    let line = |command: &Value| {
+        let argv: Vec<&str> = command["command"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        format!("`{}` (exit code {})", argv.join(" "), command["exitCode"])
+    };
+    commands.map(line).collect()
+}
+
+/// The failing tests as the implementer names them, or how many there are.
+fn failed_tests(tests: &Value) -> Vec<String> {
+    let named: Vec<String> =
+        tests["failures"].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect();
+    let failed = tests["failed"].as_u64().filter(|failed| *failed != named.len() as u64);
+    named.into_iter().chain(failed.map(|failed| format!("{failed} test(s) fail in all"))).collect()
+}
+
+/// Blocking findings, the most severe first.
+fn finding_lines(mut findings: Vec<&ReviewFindingRow>) -> Vec<String> {
+    let order = ["critical", "high", "medium", "low", "info"];
+    findings.sort_by_key(|f| order.iter().position(|severity| *severity == f.severity));
+    let place = |f: &ReviewFindingRow| match (&f.file, f.line) {
+        (Some(file), Some(line)) => format!(", `{file}:{line}`"),
+        (Some(file), None) => format!(", `{file}`"),
+        _ => String::new(),
+    };
+    findings.iter().map(|f| format!("{} ({}): {}{}", f.finding_id, f.severity, f.title, place(f))).collect()
 }
 
 /// A reviewer's findings and how many block now. Each round stores a row per finding and a

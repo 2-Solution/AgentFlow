@@ -16,20 +16,26 @@ pub struct Switch {
     enabled: Option<bool>,
     draft_pull_requests: Option<bool>,
     ask_reporter: Option<bool>,
+    unattended: Option<bool>,
 }
 
 pub async fn status(State(app): State<Arc<App>>) -> ApiResult {
     Ok(Json(app.engine.autopilot_status()?))
 }
 
-/// Switch autopilot, its draft pull requests or its questions on Jira on or off; it applies at once.
-/// Switching autopilot on is refused while any stage's agent could reach Jira or GitHub.
+/// Switch autopilot, its draft pull requests, its questions on Jira or unattended mode on or off; it
+/// applies at once. Switching autopilot on is refused while any stage's agent could reach Jira or
+/// GitHub, and unattended mode while no draft would be opened.
 pub async fn switch(State(app): State<Arc<App>>, Body422(body): Body422<Switch>) -> ApiResult {
     let _settings = app.settings.lock().await;
     if let Some(refusal) = app.engine.autopilot_refusal().filter(|_| body.enabled == Some(true)) {
         return Err(ApiError::new(409, refusal));
     }
     if let Some(refusal) = app.engine.autopilot_drafts_refusal().filter(|_| body.draft_pull_requests == Some(true)) {
+        return Err(ApiError::new(409, refusal));
+    }
+    let drafts = body.draft_pull_requests.unwrap_or(app.engine.config().jira.autopilot.draft_pull_requests);
+    if let Some(refusal) = app.engine.unattended_refusal(drafts).filter(|_| body.unattended == Some(true)) {
         return Err(ApiError::new(409, refusal));
     }
     let mut raw = read_raw(&app.config_file)?;
@@ -45,6 +51,9 @@ pub async fn switch(State(app): State<Arc<App>>, Body422(body): Body422<Switch>)
     if let Some(ask) = body.ask_reporter {
         autopilot.insert("askReporter".into(), Value::Bool(ask));
     }
+    if let Some(unattended) = body.unattended {
+        autopilot.insert("unattended".into(), Value::Bool(unattended));
+    }
     validated(&raw, 400, None)?;
     write_config(&app.config_file, &raw)?;
     update_config(&app, |config| {
@@ -52,6 +61,7 @@ pub async fn switch(State(app): State<Arc<App>>, Body422(body): Body422<Switch>)
         autopilot.enabled = body.enabled.unwrap_or(autopilot.enabled);
         autopilot.draft_pull_requests = body.draft_pull_requests.unwrap_or(autopilot.draft_pull_requests);
         autopilot.ask_reporter = body.ask_reporter.unwrap_or(autopilot.ask_reporter);
+        autopilot.unattended = body.unattended.unwrap_or(autopilot.unattended);
     });
     Ok(Json(app.engine.autopilot_status()?))
 }

@@ -24,7 +24,9 @@ Requirements and final readiness always require human approval, with one excepti
 tasks it creates, [Jira autopilot](configuration.md#jira-autopilot-desktop-app-only) approves requirements itself once
 they have no open questions. The event log then says "approved by autopilot". With its **draft pull request** switch also on, it
 gives the final approval too, unless something serious stands in the way
-([what counts as serious](configuration.md#draft-pull-requests)). The legacy
+([what counts as serious](configuration.md#draft-pull-requests)). In [unattended mode](configuration.md#unattended) most
+of that is listed in the draft pull request instead, and the log says "approval by autopilot in unattended mode" with what
+was passed over. The legacy
 `requireRequirementsApproval` and `requireFinalApproval` configuration fields are retained for
 compatibility but no longer disable these gates. Failed or unverified tests, unverified requirements,
 unanswered questions, high overall risk, outstanding uncertainty, incomplete assessments and review
@@ -49,7 +51,8 @@ still running, so the agent can resubmit. Blockers that were confirmed fixed sho
 dropped ones as `withdrawn`, each with the reviewer's evidence. Other findings from older rounds are
 labelled `superseded`, not claimed to be fixed. The loop stops early with `NEEDS_HUMAN_REVIEW` when
 a blocking finding is raised a third time, or when the reviewer upholds a finding the implementer
-disputed.
+disputed. Autopilot's [unattended](configuration.md#unattended) tasks don't stop there or at the review limit; what is
+left stays `open`.
 
 **Cancel task** closes the tracked agent tabs and verifies they disappeared before marking the task
 cancelled. It preserves the worktree, branch, artifacts and non-agent tabs. If stopping a tab fails,

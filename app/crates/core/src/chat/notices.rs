@@ -46,8 +46,12 @@ pub fn notices(snapshot: &Value, notify: &[String], include_text: bool) -> Index
     // The one thing autopilot leaves to the person.
     if snapshot["autopilot"]["draftPr"] == true && notify.iter().any(|s| s == "READY_FOR_PR") {
         let key = "pr:draft".to_string();
-        let summary = "Autopilot opened a draft PR. Review it, then mark it ready for review on GitHub.";
-        found.insert(key.clone(), Notice { key, summary: summary.into(), ..Default::default() });
+        let summary = match snapshot["autopilot"]["draftProblems"].as_u64().unwrap_or(0) {
+            0 => "Autopilot opened a draft PR. Review it, then mark it ready for review on GitHub.".into(),
+            1 => "Autopilot opened a draft PR that is not ready to merge. It lists 1 problem.".into(),
+            count => format!("Autopilot opened a draft PR that is not ready to merge. It lists {count} problems."),
+        };
+        found.insert(key.clone(), Notice { key, summary, ..Default::default() });
     }
     if snapshot["autopilot"]["askedReporter"] == true && notify.iter().any(|s| s == "WAITING_FOR_USER") {
         let key = "autopilot:asked-reporter".to_string();
