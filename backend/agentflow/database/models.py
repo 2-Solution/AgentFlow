@@ -173,6 +173,9 @@ class Task(Base):
     # "ask" waits for a human reply, "pause" parks the workflow after a question until a human
     # decides. Legacy boolean column: 0 maps to "ask", 1 to "auto".
     auto_answer: Mapped[str] = mapped_column(String(16), default="ask", server_default="ask")
+    # How the task's agents run: "terminal" (the default, interactive in zellij tabs) or
+    # "headless" (the harness CLI runs as a supervised subprocess without a terminal).
+    execution_mode: Mapped[str] = mapped_column(String(16), default="terminal", server_default="terminal")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
@@ -245,6 +248,8 @@ class AgentSession(Base):
     zellij_tab_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     zellij_pane_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     harness_session_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    # A headless run's supervisor process id (None for terminal sessions).
+    headless_pid: Mapped[int | None] = mapped_column(Integer, nullable=True)
     status: Mapped[str] = mapped_column(String(32), default="running")  # running | exited | stopped
     # Live classification of the pane's rendered screen, from ScreenTracker.
     # None until a subscribe stream has classified at least one frame; idle | working | blocked | unknown thereafter.

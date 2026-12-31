@@ -48,6 +48,22 @@ class Database:
         self._upgrade_autopilot_tasks_pr()
         self._upgrade_autopilot_questions()
         self._upgrade_tasks_auto_answer()
+        self._upgrade_tasks_execution_mode()
+        self._upgrade_agent_sessions_headless_pid()
+
+    def _upgrade_tasks_execution_mode(self) -> None:
+        """Add the per-task execution mode (terminal / headless) to existing local databases."""
+        with self.engine.begin() as connection:
+            columns = {column["name"] for column in inspect(connection).get_columns("tasks")}
+            if "execution_mode" not in columns:
+                connection.exec_driver_sql("ALTER TABLE tasks ADD COLUMN execution_mode VARCHAR(16) NOT NULL DEFAULT 'terminal'")
+
+    def _upgrade_agent_sessions_headless_pid(self) -> None:
+        """Add the headless supervisor's process id to agent sessions for existing local databases."""
+        with self.engine.begin() as connection:
+            columns = {column["name"] for column in inspect(connection).get_columns("agent_sessions")}
+            if "headless_pid" not in columns:
+                connection.exec_driver_sql("ALTER TABLE agent_sessions ADD COLUMN headless_pid INTEGER")
 
     def _upgrade_tasks_auto_answer(self) -> None:
         """Add the per-task question mode (auto / ask / pause) to existing local databases."""

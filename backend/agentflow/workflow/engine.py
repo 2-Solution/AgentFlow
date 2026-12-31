@@ -49,6 +49,7 @@ from ..harnesses.registry import HarnessRegistry
 from ..services.events import Broadcaster
 from ..services.git_workspace import BranchUnverified, GitError, GitService, WorktreeBusy
 from ..services.github import GitHubCli, GitHubError, GitHubUnavailable, PullRequest, compare_url, is_pr_url, repo_from_remote
+from ..services.headless import HeadlessSupervisor
 from ..services.jira_client import (
     JiraError, TicketSync, build_service as build_jira_service,
     manifest_generation as jira_manifest_generation, mark_prompted as mark_jira_prompted,
@@ -181,6 +182,10 @@ def _recorded_start_sha(run_dir: str | None) -> str | None:
 # for a human reply, "pause" parks the workflow on a question until a human decides.
 QUESTION_MODES = ("auto", "ask", "pause")
 
+# How a task's agents run: interactive in zellij tabs ("terminal") or as supervised
+# subprocesses without a terminal ("headless").
+EXECUTION_MODES = ("terminal", "headless")
+
 
 class WorkflowEngine:
     def __init__(
@@ -211,6 +216,7 @@ class WorkflowEngine:
         self._automatic_retries: dict[int, asyncio.Task] = {}
         self.automatic_retry_delay: float = AUTOMATIC_RETRY_DELAY_SECONDS
         self.screen_tracker = ScreenTracker(zellij, db, self._publish)
+        self.headless = HeadlessSupervisor()
         # gh for the human's PR actions (retarget); tests replace it. PR sync has its own.
         self.github: Callable[[GitHubConfig], GitHubCli] = lambda settings: GitHubCli(settings.command)
         self.bin_dir = config.data_dir / "bin"
@@ -329,10 +335,33 @@ class WorkflowEngine:
         self.screen_tracker.start(task.jira_key, agent_session.id, task.zellij_session_name,
                                   agent_session.zellij_pane_id, adapter)
 
+    def _headless_progress(self, task: Task, node: WorkflowNode, agent_session: AgentSession,
+                           event: dict[str, Any]) -> None:
+        """A headless run's progress event, as parsed by its harness adapter: the CLI's own
+        conversation id (stored for a later resume) or assistant text (logged, newest wins)."""
+        session_id = event.get("session_id")
+        text = (event.get("text") or "").strip()
+        if not session_id and not text:
+            return
+        with self.db.session() as session:
+            task_row = session.get(Task, task.id)
+            node_row = session.get(WorkflowNode, node.id)
+            session_row = session.get(AgentSession, agent_session.id)
+            if session_row is None or session_row.status != "running":
+                return
+            if session_id and not session_row.harness_session_id:
+                session_row.harness_session_id = str(session_id)
+            if text:
+                session_row.screen_state = "working"
+                session_row.screen_state_at = _now()
+                self._log(session, task_row, text[-500:], node_key=node_row.key if node_row else None,
+                          data={"headless": True, "role": session_row.role})
+
     async def shutdown(self) -> None:
         for retry in [*self._usage_retries.values(), *self._automatic_retries.values()]:
             retry.cancel()
         await self.screen_tracker.stop_all()
+        await self.headless.stop_all()
 
     # ------------------------------------------------------------------------------
     # agent configuration precedence
@@ -508,6 +537,7 @@ class WorkflowEngine:
                     max_review_iterations=self.config.workflow.max_review_iterations,
                     max_requirements_revisions=self.config.workflow.max_requirements_revisions,
                     agent_overrides=overrides,
+                    execution_mode=req.execution_mode or "terminal",
                 )
                 session.add(task)
                 session.flush()
@@ -1034,6 +1064,11 @@ class WorkflowEngine:
                 if task.status == TaskStatus.MERGED:
                     raise WorkflowError(f"Task already reached {task.status}", 409)
                 await self._stop_sessions(session, task)
+                stopped = await self.headless.stop_task(task.jira_key)
+                for agent in session.scalars(select(AgentSession).where(
+                        AgentSession.task_id == task.id, AgentSession.status == "running")):
+                    if agent.id in stopped or agent.headless_pid is not None:
+                        self._mark_stopped(agent)
                 task.status = TaskStatus.CANCELLED
                 task.status_message = "Cancelled by user"
                 for node in task.nodes:
@@ -2051,18 +2086,35 @@ class WorkflowEngine:
                         AgentSession.current_run_id == run.id,
                         AgentSession.status == "running",
                     ).order_by(AgentSession.id.desc()))
-                    if agent_session is None or not agent_session.zellij_pane_id:
-                        raise WorkflowError("The waiting agent pane is unavailable", 409)
+                    if agent_session is None:
+                        raise WorkflowError("The waiting agent is unavailable", 409)
+                    if agent_session.headless_pid is not None or task.execution_mode == "headless":
+                        # A headless agent's stdin is the answer channel instead of a pane.
+                        try:
+                            adapter = self.harnesses.get(agent_session.harness)
+                            run_handle = self.headless.get(agent_session.id)
+                            if run_handle is None or run_handle.exited:
+                                raise WorkflowError("The waiting headless agent is no longer running", 409)
+                            payload = adapter.headless_answer_line(answer)
 
-                    try:
-                        if not await self.zellij.session_exists(task.zellij_session_name):
-                            raise WorkflowError("The tmux session for this agent is unavailable", 409)
-                        pane = await self.zellij.pane_state(task.zellij_session_name, agent_session.zellij_pane_id)
-                        if pane is None or pane.exited:
-                            raise WorkflowError("The waiting agent pane is no longer active", 409)
-                        await self.zellij.write_line(task.zellij_session_name, agent_session.zellij_pane_id, answer)
-                    except (ZellijError, ProcessError) as exc:
-                        raise WorkflowError(f"Could not send the answer to the agent pane: {exc}", 409) from exc
+                            async def deliver(payload=payload, handle=run_handle):
+                                await self.headless.send(handle.session_id, payload)
+
+                            await deliver()
+                        except KeyError:
+                            raise WorkflowError("The waiting agent's harness is unknown", 409)
+                    else:
+                        if not agent_session.zellij_pane_id:
+                            raise WorkflowError("The waiting agent pane is unavailable", 409)
+                        try:
+                            if not await self.zellij.session_exists(task.zellij_session_name):
+                                raise WorkflowError("The tmux session for this agent is unavailable", 409)
+                            pane = await self.zellij.pane_state(task.zellij_session_name, agent_session.zellij_pane_id)
+                            if pane is None or pane.exited:
+                                raise WorkflowError("The waiting agent pane is no longer active", 409)
+                            await self.zellij.write_line(task.zellij_session_name, agent_session.zellij_pane_id, answer)
+                        except (ZellijError, ProcessError) as exc:
+                            raise WorkflowError(f"Could not send the answer to the agent pane: {exc}", 409) from exc
 
                     question.answer = answer
                     question.answered = True
@@ -2167,6 +2219,28 @@ class WorkflowEngine:
                           + (" (say yes to everything)" if mode == "auto" else ""))
         if mode == "auto":
             await self.auto_answer_pending(jira_key)
+        return self.snapshot(jira_key)
+
+    async def set_execution_mode(self, jira_key: str, mode: str) -> dict[str, Any]:
+        """Choose how the task's agents run: "terminal" (interactive in zellij tabs) or
+        "headless" (supervised subprocesses, no terminal). Agents already running keep their
+        current mode until they are next launched; switching to "terminal" stops the task's
+        headless agents so the next launch starts fresh."""
+        if mode not in EXECUTION_MODES:
+            raise WorkflowError(f"Unknown execution mode '{mode}'", 422)
+        async with self._lock(jira_key):
+            with self.db.session() as session:
+                task = self._load_task(session, jira_key)
+                if (task.execution_mode or "terminal") == mode:
+                    return self.snapshot(jira_key)
+                stopped = await self.headless.stop_task(task.jira_key)
+                for agent in session.scalars(select(AgentSession).where(
+                        AgentSession.task_id == task.id, AgentSession.status == "running")):
+                    if agent.id in stopped or agent.headless_pid is not None:
+                        self._mark_stopped(agent)
+                task.execution_mode = mode
+                self._log(session, task, f"Execution mode set to {mode}"
+                          + (" (agents run without a terminal)" if mode == "headless" else ""))
         return self.snapshot(jira_key)
 
     def _open_question_count_any(self, session: Session, task: Task) -> int:
@@ -3265,7 +3339,7 @@ class WorkflowEngine:
         cwd = (Path(item.worktree_path) / (task.project_relative_path or "")) if item else self._harness_cwd(task)
         tab_name = self._tab_name(node)
 
-        launch = None
+        resume_is_broken = False
         previous_session = session.scalar(
             select(AgentSession).outerjoin(NodeRun, AgentSession.current_run_id == NodeRun.id).where(
                 AgentSession.task_id == task.id, AgentSession.role == role, AgentSession.harness == harness_key,
@@ -3276,12 +3350,11 @@ class WorkflowEngine:
         # A resumed launch that itself crashed (harness exited before completing) means the
         # underlying CLI session is broken, not just interrupted - retrying the same resume
         # would just repeat the crash forever. Fall through to a fresh launch instead.
-        previous_run = session.get(NodeRun, previous_session.current_run_id) if previous_session and previous_session.current_run_id else None
-        resume_is_broken = previous_run is not None and (previous_run.error or "").startswith("Harness exited with code")
-        # Reviewers start every review round in a fresh conversation. The follow-up briefing carries
-        # everything they need (their prior findings, the implementer's responses, the delta), and an
-        # old conversation anchors them, either toward waving a fix through or toward repeating an
-        # earlier objection. A retry within the same round may still resume.
+        if previous_session is not None and previous_session.current_run_id is not None:
+            previous_run = session.get(NodeRun, previous_session.current_run_id)
+            resume_is_broken = previous_run is not None and (previous_run.error or "").startswith("Harness exited with code")
+        else:
+            previous_run = None
         new_review_round = (role in (Role.CODE_REVIEWER, Role.SECURITY_REVIEWER)
                             and (previous_run is None or previous_run.iteration != task.review_iteration))
         if previous_session is not None and new_review_round:
@@ -3289,21 +3362,81 @@ class WorkflowEngine:
                       node_key=node.key)
         fresh_instructions = instructions.needs_fresh(
             instruction_snapshot, previous_run.run_dir if previous_run else None)
-        if previous_session is not None and not resume_is_broken and item is None and not new_review_round and not fresh_instructions:
-            handle = SessionHandle(role=role, zellij_session=task.zellij_session_name, tab_name=tab_name,
-                                   pane_id=previous_session.zellij_pane_id, cwd=cwd, harness_session_id=previous_session.harness_session_id)
-            launch = adapter.build_resume(handle, model=cfg["model"], reasoning=cfg["reasoning"], initial_prompt=reference)
-            if launch is not None:
-                self._log(session, task, f"Original {tab_name} process is gone; resuming its conversation", node_key=node.key, level="warning")
-        resumed = launch is not None
-        if launch is None:
-            if resume_is_broken:
-                self._log(session, task, f"Previous {tab_name} resume attempt crashed; starting a fresh run instead", node_key=node.key, level="warning")
-            launch = adapter.build_launch(model=cfg["model"], reasoning=cfg["reasoning"], initial_prompt=reference)
+        launch = None
+        resume_id = None
+        if task.execution_mode == "headless":
+            if (previous_session is not None and not resume_is_broken and item is None
+                    and not new_review_round and not fresh_instructions
+                    and previous_session.harness_session_id):
+                # Keep the conversation: headless resumes it through the CLI's --resume flag.
+                resume_id = previous_session.harness_session_id
+            launch = adapter.build_headless_launch(model=cfg["model"], reasoning=cfg["reasoning"],
+                                                   prompt=reference, resume_session_id=resume_id)
+            if launch is None:
+                self._finish_run(run, NodeState.FAILED,
+                                 "This harness cannot run headless; switch the task to terminal mode or another harness")
+                self._set_state(session, task, node, NodeState.FAILED, "Headless launch not supported",
+                                error=f"Harness '{harness_key}' has no headless mode")
+                return run
+        else:
+            if previous_session is not None and not resume_is_broken and item is None and not new_review_round and not fresh_instructions:
+                handle = SessionHandle(role=role, zellij_session=task.zellij_session_name, tab_name=tab_name,
+                                       pane_id=previous_session.zellij_pane_id, cwd=cwd, harness_session_id=previous_session.harness_session_id)
+                launch = adapter.build_resume(handle, model=cfg["model"], reasoning=cfg["reasoning"], initial_prompt=reference)
+                if launch is not None:
+                    self._log(session, task, f"Original {tab_name} process is gone; resuming its conversation", node_key=node.key, level="warning")
+            if launch is None:
+                if resume_is_broken:
+                    self._log(session, task, f"Previous {tab_name} resume attempt crashed; starting a fresh run instead", node_key=node.key, level="warning")
+                launch = adapter.build_launch(model=cfg["model"], reasoning=cfg["reasoning"], initial_prompt=reference)
+        resumed = resume_id is not None
         baseline = await prepare_baseline(self.config.harnesses[harness_key].usage_command,
                                           cwd, run.id, launch.harness_session_id, resumed)
         TaskWorkspace.write_json(run_dir / "usage-baseline.json", baseline)
         adapter.prepare_workspace(cwd, repository_root=Path(task.repository_root))
+        if task.execution_mode == "headless":
+            new_session = AgentSession(
+                task_id=task.id, role=role, harness=harness_key, model=cfg["model"], reasoning=cfg["reasoning"],
+                zellij_tab_name=tab_name, harness_session_id=launch.harness_session_id,
+                status="running", current_run_id=run.id,
+            )
+            session.add(new_session)
+            session.flush()
+            session.add(ProcessLease(session_id=new_session.id, launch_run_id=run.id))
+            self._set_state(session, task, node, NodeState.RUNNING, "Launching agent")
+            session.commit()
+            try:
+                env = {
+                    **launch.env,
+                    "AGENTFLOW_API": self.api_base_url,
+                    "AGENTFLOW_TASK": task.jira_key,
+                    "AGENTFLOW_AGENT": role,
+                    "AGENTFLOW_RUN": str(run.id),
+                    "AGENTFLOW_CREDENTIAL_FILE": str(run_dir / "credential.json"),
+                    "AGENTFLOW_TASK_DIR": task.task_dir,
+                    "AGENTFLOW_WORKTREE": item.worktree_path if item else task.worktree_path,
+                    "AGENTFLOW_FLOWCTL": (self.bin_dir / "flowctl").as_posix(),
+                }
+                await self.headless.start(
+                    argv=launch.argv, env=env, cwd=cwd, session_id=new_session.id, task=task.jira_key,
+                    role=role, run_id=run.id, engine=self,
+                    on_progress=lambda event: self._headless_progress(task, node, new_session, event),
+                    on_answer=lambda text: adapter.headless_answer_line(text),
+                    initial_input=reference,
+                )
+            except RuntimeError as exc:
+                self._finish_run(run, NodeState.FAILED, str(exc))
+                self._set_state(session, task, node, NodeState.FAILED, "Agent launch failed", error=str(exc))
+                session.commit()
+                raise WorkflowError(str(exc), 409) from exc
+            new_session.headless_pid = self.headless.get(new_session.id).proc.pid
+            if jira_generation is not None:
+                mark_jira_prompted(workspace.context_dir, jira_generation)
+            self._log(session, task, f"{node.label} started: {harness_key} headless (cwd {cwd})", node_key=node.key,
+                      data={"harness": harness_key, "requestedModel": cfg["model"], "headless": True})
+            node.iteration = task.review_iteration if node.key != wf.ARCHITECT else node.iteration
+            self._set_state(session, task, node, NodeState.RUNNING, f"Run #{run_number} ({harness_key}, headless)")
+            return run
         script = self._write_launcher(run_dir, launch, cwd, task, role, run.id,
                                       worktree_path=item.worktree_path if item else None)
         shell = self.zellij.shell_command()
@@ -3373,6 +3506,14 @@ class WorkflowEngine:
         agent_session = session.scalar(query.order_by(AgentSession.id.desc()))
         if agent_session is None:
             return None
+        if agent_session.headless_pid is not None or task.execution_mode == "headless":
+            # A headless session is verified through its supervisor, not a pane.
+            handle = self.headless.get(agent_session.id)
+            if handle is None or handle.exited:
+                agent_session.status = "exited"
+                agent_session.ended_at = _now()
+                return None
+            return agent_session
         pane = None
         try:
             if await self.zellij.session_exists(task.zellij_session_name):
@@ -3775,6 +3916,7 @@ class WorkflowEngine:
             "prUrl": task.pr_url, "prCreatedAt": _iso(task.pr_created_at), "mergedAt": _iso(task.merged_at),
             "prBaseBranch": task.pr_base_branch, "prSyncPaused": task.pr_sync_paused, "archivedAt": _iso(task.archived_at), "projectId": task.project_id,
             "questionMode": task.auto_answer or "ask",
+            "executionMode": task.execution_mode or "terminal",
             "createdAt": _iso(task.created_at), "updatedAt": _iso(task.updated_at),
         }
 

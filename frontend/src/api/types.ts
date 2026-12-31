@@ -317,6 +317,9 @@ export interface TaskSummary {
   /** How the task handles its agents' questions: "auto" answers them ("say yes to everything"),
    *  "ask" waits for a human reply, "pause" parks the workflow on a question. */
   questionMode: "auto" | "ask" | "pause"
+  /** How the task's agents run: "terminal" in a tmux pane, "headless" as a supervised
+   *  subprocess streamed from this UI. */
+  executionMode: "terminal" | "headless"
   archivedAt: string | null
   /** The task's project (a Project id), if it has one. */
   projectId: number | null

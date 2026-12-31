@@ -152,6 +152,8 @@ export const useTaskStore = defineStore('tasks', () => {
     withSnapshot(() => api.answerQuestion(key, questionUid, body));
   const setQuestionMode = (key: string, mode: 'auto' | 'ask' | 'pause') =>
     withSnapshot(() => api.setQuestionMode(key, mode));
+  const setExecutionMode = (key: string, mode: 'terminal' | 'headless') =>
+    withSnapshot(() => api.setExecutionMode(key, mode));
   const resumeTask = (key: string) => withSnapshot(() => api.resumeTask(key));
   const openZellij = async (key: string, node?: string | null) => {
     const result = await api.openZellij(key, node);
@@ -172,6 +174,6 @@ export const useTaskStore = defineStore('tasks', () => {
     overrideReviews, discardWorktreeDrift, markPrCreated, revertPrCreated, markPrMerged, revertPrMerged,
     openPr, retargetPr, recoverNode, setNodeConfig, cancelTask, releaseAutopilot, archiveTask, unarchiveTask, setTaskProject, deleteTaskPreview, deleteTask,
     cleanupWorktree,
-    answerQuestion, setQuestionMode, resumeTask, openZellij, openZellijWindow, revealPath, retryWorktreeSetup,
+    answerQuestion, setQuestionMode, setExecutionMode, resumeTask, openZellij, openZellijWindow, revealPath, retryWorktreeSetup,
   }
 })

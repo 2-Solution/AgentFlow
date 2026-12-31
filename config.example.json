@@ -151,6 +151,7 @@
         "--deny-tool=shell(git clean)"
       ],
       "usageCommand": ["python", "scripts/usage_copilot.py"],
+      "headlessArgs": ["--allow-all"],
       "defaultModel": "gpt-5.6-luna",
       "availableModels": ["gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "claude-opus-5", "claude-sonnet-5", "claude-haiku-4.5"]
     },

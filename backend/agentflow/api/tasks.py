@@ -11,8 +11,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..workflow.engine import WorkflowError
 from ..workflow.models import (MAX_FEEDBACK_LENGTH, MAX_PR_URL_LENGTH, AgentOverride, AutoAnswerRequest,
-                               CreateTaskRequest, QuestionAnswerRequest, RunNodeRequest, TaskProjectRequest,
-                               clean_pr_url)
+                               CreateTaskRequest, ExecutionModeRequest, QuestionAnswerRequest, RunNodeRequest,
+                               TaskProjectRequest, clean_pr_url)
 from .deps import AppState, get_state, http_error
 from sqlalchemy import select
 from ..database.models import NodeRun, RunEvidence
@@ -333,6 +333,16 @@ async def set_auto_answer(jira_key: str, req: AutoAnswerRequest, state: AppState
     pause (park after a question until a human resumes, answers, or stops)."""
     try:
         return await state.engine.set_auto_answer(jira_key, req.mode)
+    except WorkflowError as exc:
+        raise http_error(exc)
+
+
+@router.post("/{jira_key}/execution-mode")
+async def set_execution_mode(jira_key: str, req: ExecutionModeRequest, state: AppState = Depends(get_state)):
+    """Choose how the task's agents run: terminal (interactive in zellij tabs) or headless
+    (supervised subprocesses without a terminal)."""
+    try:
+        return await state.engine.set_execution_mode(jira_key, req.mode)
     except WorkflowError as exc:
         raise http_error(exc)
 

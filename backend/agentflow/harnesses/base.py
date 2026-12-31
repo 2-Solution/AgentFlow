@@ -203,6 +203,27 @@ class HarnessAdapter(ABC):
         otherwise stall the run forever with no one there to answer it.
         """
 
+    # headless mode -----------------------------------------------------------------
+    def supports_headless(self) -> bool:
+        """Whether this harness has a documented non-interactive mode the supervisor can run."""
+        return False
+
+    def build_headless_launch(self, *, model: str | None, reasoning: str | None, prompt: str,
+                              resume_session_id: str | None = None) -> LaunchSpec | None:
+        """Argv to run the prompt without a terminal; None when the harness cannot run headless."""
+        return None
+
+    def parse_headless_line(self, line: str) -> dict | None:
+        """One stdout line from a headless run -> a progress event, or None when the line
+        carries no signal. Progress event: {"text": ...} (assistant text) or
+        {"session_id": ...} (the CLI's own session id, for a later resume)."""
+        return None
+
+    def headless_answer_line(self, answer: str) -> str:
+        """What the harness CLI receives as its prompt for a question answer (stdin in
+        `--input-format stream-json` mode); plain text by default."""
+        return answer
+
     # prompt delivery ---------------------------------------------------------------
     @staticmethod
     def prompt_reference(prompt_file: Path) -> str:

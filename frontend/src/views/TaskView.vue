@@ -121,6 +121,21 @@ const setQuestionMode = async (mode: 'auto' | 'ask' | 'pause'): Promise<void> =>
     // The snapshot the store keeps is the server's answer; nothing else to do.
   }
 };
+
+// How the task's agents run: in a terminal pane ("terminal", the default) or headless as a
+// supervised subprocess streamed from this UI. Switching to terminal stops any headless agents.
+const executionModes = [
+  { value: 'terminal', label: 'Terminal', hint: 'Run each agent in its own tmux pane' },
+  { value: 'headless', label: 'Headless', hint: 'Run agents without a terminal; progress and questions stream here' },
+] as const;
+const setExecutionMode = async (mode: 'terminal' | 'headless'): Promise<void> => {
+  if (!task.value || mode === task.value.executionMode) return;
+  try {
+    await store.setExecutionMode(task.value.jiraKey, mode);
+  } catch {
+    // The snapshot the store keeps is the server's answer; nothing else to do.
+  }
+};
 const resumeFromPause = async (): Promise<void> => {
   if (!task.value) return;
   try {
@@ -582,6 +597,15 @@ watch(() => route.query.node, (key) => {
     <div v-if="task.statusMessage" class="alert" :class="statusMessageTone">
       {{ task.statusMessage }}
       <button v-if="parkedOnQuestion" type="button" class="small" :disabled="actionBusy" @click="resumeFromPause">Resume workflow</button>
+    </div>
+    <div class="row question-mode-row">
+      <span class="muted small">Run:</span>
+      <div class="question-modes" role="group" aria-label="How the task's agents run">
+        <button v-for="option in executionModes" :key="option.value" type="button"
+          :class="{ active: task.executionMode === option.value }" :title="option.hint"
+          :disabled="actionBusy" @click="setExecutionMode(option.value)">{{ option.label }}</button>
+      </div>
+      <span v-if="task.executionMode === 'headless'" class="muted small">Agents run without a terminal.</span>
     </div>
     <div class="row question-mode-row">
       <span class="muted small">Questions:</span>

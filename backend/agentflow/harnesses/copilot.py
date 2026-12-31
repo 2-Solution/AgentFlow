@@ -56,3 +56,33 @@ class CopilotAdapter(HarnessAdapter):
             *self.prompt_args(initial_prompt),
         ]
         return LaunchSpec(argv=argv, env=dict(self.config.env), harness_session_id=session.harness_session_id)
+
+    # headless mode ---------------------------------------------------------------
+    def build_headless_launch(self, *, model, reasoning, prompt, resume_session_id=None) -> LaunchSpec | None:
+        """Copilot runs without a terminal via its prompt flag plus the headless extras from
+        the harness config. The config supplies whatever the installed CLI version needs to
+        stay non-interactive and unattended (e.g. `--allow-all` for the action-approval
+        prompts, which cannot be answered over a pipe); headlessArgs is required for a
+        headless launch, so a config without it fails loudly instead of hanging on a prompt."""
+        if not self.config.headless_args:
+            return None
+        argv = [*self.base_argv(), *self.config.headless_args, *self.option_args(model, reasoning)]
+        if resume_session_id:
+            argv += ["--resume", resume_session_id, *self.prompt_args(prompt)]
+            return LaunchSpec(argv=argv, env={**self.config.env, **self.config.headless_env},
+                              harness_session_id=resume_session_id)
+        session_id = new_session_id()
+        argv += ["--session-id", session_id, *self.prompt_args(prompt)]
+        return LaunchSpec(argv=argv, env={**self.config.env, **self.config.headless_env},
+                          harness_session_id=session_id)
+
+    def parse_headless_line(self, line: str) -> dict | None:
+        # Copilot's headless output is plain text; the line is progress as-is.
+        text = line.strip()
+        if text:
+            return {"text": text}
+        return None
+
+    def headless_answer_line(self, answer: str) -> str:
+        # A follow-up prompt on stdin is plain text, like the initial prompt.
+        return answer

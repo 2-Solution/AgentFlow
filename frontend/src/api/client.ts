@@ -131,6 +131,8 @@ export const api = {
   cancelTask: (key: string) => post<TaskSnapshot>(`/api/tasks/${encodeURIComponent(key)}/cancel`),
   setQuestionMode: (key: string, mode: 'auto' | 'ask' | 'pause') =>
     post<TaskSnapshot>(`/api/tasks/${encodeURIComponent(key)}/auto-answer`, { mode }),
+  setExecutionMode: (key: string, mode: 'terminal' | 'headless') =>
+    post<TaskSnapshot>(`/api/tasks/${encodeURIComponent(key)}/execution-mode`, { mode }),
   resumeTask: (key: string) => post<TaskSnapshot>(`/api/tasks/${encodeURIComponent(key)}/resume`),
   archiveTask: (key: string) => post<TaskSnapshot>(`/api/tasks/${encodeURIComponent(key)}/archive`),
   unarchiveTask: (key: string) => post<TaskSnapshot>(`/api/tasks/${encodeURIComponent(key)}/unarchive`),

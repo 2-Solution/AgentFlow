@@ -206,6 +206,8 @@ class CreateTaskRequest(BaseModel):
     additional_context: str | None = Field(None, alias="additionalContext")
     agent_overrides: dict[str, AgentOverride] = Field(default_factory=dict, alias="agentOverrides")
     project_id: int | None = Field(None, alias="projectId")
+    # How the task's agents run: "terminal" (default) or "headless" (no terminal, UI-driven).
+    execution_mode: Literal["terminal", "headless"] | None = Field(None, alias="executionMode")
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -358,6 +360,13 @@ class AutoAnswerRequest(BaseModel):
     `ask` waits for a human reply, `pause` parks the workflow after a question until a human
     decides (resume, answer it, or stop the task)."""
     mode: Literal["auto", "ask", "pause"]
+    model_config = ConfigDict(extra="forbid")
+
+
+class ExecutionModeRequest(BaseModel):
+    """How a task's agents run: `terminal` (interactive in zellij tabs) or `headless`
+    (supervised subprocesses, no terminal)."""
+    mode: Literal["terminal", "headless"]
     model_config = ConfigDict(extra="forbid")
 
 

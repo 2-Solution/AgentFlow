@@ -131,6 +131,7 @@
       "billingMode": "unknown",
       "trustedRepositories": [],
       "usageCommand": null,
+      "headlessArgs": ["--allow-all"],
       "enabled": true,
       "type": "claude",
       "displayName": "Claude Code",

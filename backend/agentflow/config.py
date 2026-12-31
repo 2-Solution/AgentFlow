@@ -463,6 +463,12 @@ class HarnessConfig(_Model):
     # Model the harness itself falls back to when an agent's `model` is null;
     # shown to the user in place of the model flag AgentFlow never actually passes.
     default_model: str | None = Field(None, alias="defaultModel")
+    # Headless mode (task execution_mode="headless"): extra argv and env for the harness
+    # process started without a terminal. The adapter decides whether the harness can run
+    # headless at all; this only tunes the launch (e.g. copilot's --allow-all for the
+    # action-approval prompts that cannot be answered over a pipe).
+    headless_args: list[str] = Field(default_factory=list, alias="headlessArgs")
+    headless_env: dict[str, str] = Field(default_factory=dict, alias="headlessEnv")
     # Curated list offered in the node configuration picker; kept here (not detected)
     # since none of the harness CLIs expose a way to query their own model catalog.
     available_models: list[str] = Field(default_factory=list, alias="availableModels")

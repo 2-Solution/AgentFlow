@@ -61,6 +61,10 @@ def trust_workspace(cwd: Path) -> None:
 class ClaudeAdapter(HarnessAdapter):
     type_name = "claude"
     supports_resume = True
+    # Headless mode: `claude -p --output-format stream-json --verbose` prints one JSON event per
+    # line (system/init with the session id, assistant, result) and reads the prompt from stdin.
+    # Follow-up prompts (question answers) arrive as user messages in stream-json input format.
+    supports_headless = True
     # Claude Code's own permission/trust dialogs and its "esc to interrupt" spinner
     # while it's working. `prepare_workspace` below pre-clears the trust dialog for
     # trusted repos, but a first-run prompt in an untrusted one, or a Bash/edit
@@ -112,3 +116,41 @@ class ClaudeAdapter(HarnessAdapter):
             *self.prompt_args(initial_prompt),
         ]
         return LaunchSpec(argv=argv, env=dict(self.config.env), harness_session_id=session.harness_session_id)
+
+    # headless mode ---------------------------------------------------------------
+    def build_headless_launch(self, *, model, reasoning, prompt, resume_session_id=None) -> LaunchSpec | None:
+        argv = [*self.base_argv(), "-p", "--output-format", "stream-json", "--verbose", *self.option_args(model, reasoning)]
+        if resume_session_id:
+            argv += ["--resume", resume_session_id]
+        else:
+            session_id = new_session_id()
+            argv += ["--session-id", session_id]
+            return LaunchSpec(argv=argv, env=dict(self.config.env), harness_session_id=session_id)
+        return LaunchSpec(argv=argv, env=dict(self.config.env), harness_session_id=resume_session_id)
+
+    def parse_headless_line(self, line: str) -> dict | None:
+        text = line.strip()
+        if not text.startswith("{"):
+            return None
+        try:
+            event = json.loads(text)
+        except json.JSONDecodeError:
+            return None
+        if not isinstance(event, dict):
+            return None
+        kind = event.get("type")
+        if kind == "system" and event.get("subtype") == "init":
+            session_id = event.get("session_id")
+            return {"session_id": session_id} if session_id else None
+        if kind == "assistant":
+            blocks = (event.get("message") or {}).get("content") or []
+            parts = [block.get("text") for block in blocks
+                     if isinstance(block, dict) and block.get("type") == "text" and block.get("text")]
+            if parts:
+                return {"text": "\n".join(parts)}
+        return None
+
+    def headless_answer_line(self, answer: str) -> str:
+        # A follow-up in the middle of a headless run arrives as a plain user message; the
+        # CLI's stream-json input format wraps it in a full message envelope.
+        return json.dumps({"type": "user", "message": {"role": "user", "content": answer}}, ensure_ascii=False)
