@@ -82,13 +82,9 @@ def allowed_origin(origin: str | None, host: str) -> bool:
         return False
     parsed = urlsplit(origin)
     return origin in ("http://localhost:5173", "http://127.0.0.1:5173") or (
+        # Same-origin: an http request whose Origin names the host it was served from
+        # (localhost dev UI, or the Docker-published LAN host).
         parsed.scheme == "http" and parsed.netloc == host
-        and parsed.hostname in ("localhost", "127.0.0.1", "::1")
-    ) or (
-        # Docker deployments (AGENTFLOW_ALLOW_NON_LOOPBACK=1): the browser reaches the backend
-        # through the published host port; same-origin requests carry that host as Origin.
-        os.environ.get("AGENTFLOW_ALLOW_NON_LOOPBACK") == "1"
-        and parsed.scheme == "http" and parsed.netloc == host
     )
 
 

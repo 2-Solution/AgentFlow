@@ -699,6 +699,15 @@ def test_loopback_browsers_connect_without_a_code(client):
     assert client.get("/api/tasks").status_code == 200
 
 
+def test_lan_browser_pairs_with_the_same_origin_host(client):
+    """A browser over the Docker port mapping loads the UI from the LAN host; its
+    same-origin requests (Origin == Host) must pass the origin check."""
+    from agentflow.api.security import allowed_origin
+    assert allowed_origin("http://192.168.30.26:8765", "192.168.30.26:8765")
+    assert not allowed_origin("http://evil.invalid", "192.168.30.26:8765")
+    assert not allowed_origin("http://127.0.0.1:8765", "192.168.30.26:8765")
+
+
 def test_local_login_refuses_a_remote_peer():
     """Only loopback addresses (and the TestClient peer) may log in without a code."""
     from agentflow.api.security import is_loopback_host
