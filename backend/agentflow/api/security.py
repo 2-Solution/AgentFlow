@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import secrets
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -59,6 +60,11 @@ def allowed_origin(origin: str | None, host: str) -> bool:
     return origin in ("http://localhost:5173", "http://127.0.0.1:5173") or (
         parsed.scheme == "http" and parsed.netloc == host
         and parsed.hostname in ("localhost", "127.0.0.1", "::1")
+    ) or (
+        # Docker deployments (AGENTFLOW_ALLOW_NON_LOOPBACK=1): the browser reaches the backend
+        # through the published host port; same-origin requests carry that host as Origin.
+        os.environ.get("AGENTFLOW_ALLOW_NON_LOOPBACK") == "1"
+        and parsed.scheme == "http" and parsed.netloc == host
     )
 
 

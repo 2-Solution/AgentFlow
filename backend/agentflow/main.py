@@ -80,7 +80,10 @@ def create_app(config: Config | None = None, config_file: Path | None = None) ->
         if problem := jira_startup_problem(config):
             raise ConfigError(problem)
     if config.server.host not in ("127.0.0.1", "localhost", "::1"):
-        raise ValueError("AgentFlow must bind to a loopback address")
+        # Docker deployments need the server to answer on the container's eth0 so the published
+        # port is reachable; opt in explicitly (AGENTFLOW_ALLOW_NON_LOOPBACK=1).
+        if os.environ.get("AGENTFLOW_ALLOW_NON_LOOPBACK") != "1":
+            raise ValueError("AgentFlow must bind to a loopback address")
 
     broadcaster = Broadcaster()
 
@@ -130,7 +133,12 @@ def create_app(config: Config | None = None, config_file: Path | None = None) ->
             body["code"] = exc.code
         return JSONResponse(body, status_code=exc.status_code)
     app.state.diagnostic_path = config_file.resolve().parent / '.agentflow' / 'logs' / 'agentflow.jsonl'
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "[::1]"])
+    # Docker deployments (AGENTFLOW_ALLOW_NON_LOOPBACK=1) reach the backend under the host it
+    # publishes on, so the request host is not one of the loopback names.
+    if os.environ.get("AGENTFLOW_ALLOW_NON_LOOPBACK") == "1":
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=["*"])
+    else:
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "[::1]"])
 
     @app.middleware("http")
     async def permissions(request: Request, call_next):

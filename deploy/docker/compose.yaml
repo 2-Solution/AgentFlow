@@ -1,0 +1,42 @@
+# AgentFlow orchestrator as a Docker stack on the workstation (aipc#997): builds the fork's
+# backend + frontend from source and serves the web UI on host port 8765. Data (config, db,
+# tasks, worktrees) lives in the named volume.
+name: aipc-agentflow
+services:
+  agentflow:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    image: aipc/agentflow:latest
+    container_name: aipc-agentflow
+    restart: unless-stopped
+    ports:
+      - "8765:8765"
+    environment:
+      AGENTFLOW_HOME: /data
+      # the backend normally refuses to bind beyond loopback; the container needs eth0 so the
+      # published port is reachable (the fork's opt-in, see backend/agentflow/main.py)
+      AGENTFLOW_ALLOW_NON_LOOPBACK: "1"
+      # coding-CLI credentials for the agent tabs, passed through from the host .env (never baked in)
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GH_TOKEN: ${GH_TOKEN:-}
+      HOME: /data/home
+    volumes:
+      - agentflow-data:/data
+    networks: [aipc_internal]
+  # one-shot: puts the default config into the data volume (the service checks it on start)
+  agentflow-seed:
+    image: aipc/agentflow:latest
+    container_name: aipc-agentflow-seed
+    environment:
+      AGENTFLOW_HOME: /data
+      HOME: /data/home
+    volumes:
+      - agentflow-data:/data
+    entrypoint: ["sh", "-c", "mkdir -p /data /data/home && cp -n /data-config.json /data/config.json"]
+volumes:
+  agentflow-data:
+    name: aipc-agentflow_data
+networks:
+  aipc_internal:
+    external: true

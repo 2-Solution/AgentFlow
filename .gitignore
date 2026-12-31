@@ -22,6 +22,8 @@ data/.agentflow/
 config.json
 config.json.bak
 config.json.tmp
+# the Docker stack ships its container default config under this name
+!deploy/docker/config.json
 .pytest-branch-suffix-*/
 .serena/
 
