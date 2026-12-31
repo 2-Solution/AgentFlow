@@ -144,7 +144,7 @@ def create_app(config: Config | None = None, config_file: Path | None = None) ->
     @app.middleware("http")
     async def permissions(request: Request, call_next):
         path = request.url.path
-        if path.startswith("/api/") and request.method != "OPTIONS" and path != "/api/health":
+        if path.startswith("/api/") and request.method != "OPTIONS" and path not in ("/api/health", "/api/auth/session"):
             try:
                 if path in ("/api/auth/pair", "/api/auth/local"):
                     if not allowed_origin(request.headers.get("origin"), request.headers.get("host", "")):

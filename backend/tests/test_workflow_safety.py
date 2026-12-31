@@ -690,6 +690,9 @@ def test_pairing_is_one_time_and_keeps_its_origin_check(client):
 
 def test_loopback_browsers_connect_without_a_code(client):
     """The machine itself needs no code; anything else must pair (Docker port mappings)."""
+    # The session probe works even unauthenticated: the UI uses it to decide whether it
+    # must log in at all, and it never answers who is logged in.
+    assert client.get("/api/auth/session").status_code == 200
     assert client.get("/api/tasks").status_code == 401
     assert client.post("/api/auth/local", headers={"Origin": "http://evil.invalid"}).status_code == 403
     assert client.post("/api/auth/local", headers={"Origin": "http://127.0.0.1"}).status_code == 200
