@@ -96,6 +96,8 @@ const done = () => {
             <span>{{ position }} of {{ batch.length }}</span>
           </div>
           <span v-else class="badge WAITING_FOR_USER">Input required</span>
+          <span v-if="task.questionMode === 'auto'" class="badge">Auto-answer is on — this one came through anyway</span>
+          <span v-else-if="task.questionMode === 'pause'" class="badge">The workflow is parked on this question</span>
         </header>
         <DecisionCard
           ref="card"

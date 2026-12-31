@@ -169,6 +169,10 @@ class Task(Base):
     project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id"), nullable=True, index=True)
     # role -> {"harness": ..., "model": ..., "reasoning": ...} (task-level overrides)
     agent_overrides: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    # How the task handles its agents' questions: "auto" answers them ("say yes to everything"),
+    # "ask" waits for a human reply, "pause" parks the workflow after a question until a human
+    # decides. Legacy boolean column: 0 maps to "ask", 1 to "auto".
+    auto_answer: Mapped[str] = mapped_column(String(16), default="ask", server_default="ask")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 

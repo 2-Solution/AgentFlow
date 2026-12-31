@@ -314,6 +314,9 @@ export interface TaskSummary {
   /** The branch the recorded PR merges into, as GitHub last reported it (null: not looked up). */
   prBaseBranch: string | null
   prSyncPaused: boolean
+  /** How the task handles its agents' questions: "auto" answers them ("say yes to everything"),
+   *  "ask" waits for a human reply, "pause" parks the workflow on a question. */
+  questionMode: "auto" | "ask" | "pause"
   archivedAt: string | null
   /** The task's project (a Project id), if it has one. */
   projectId: number | null

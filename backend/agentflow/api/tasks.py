@@ -10,8 +10,9 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..workflow.engine import WorkflowError
-from ..workflow.models import (MAX_FEEDBACK_LENGTH, MAX_PR_URL_LENGTH, AgentOverride, CreateTaskRequest,
-                               QuestionAnswerRequest, RunNodeRequest, TaskProjectRequest, clean_pr_url)
+from ..workflow.models import (MAX_FEEDBACK_LENGTH, MAX_PR_URL_LENGTH, AgentOverride, AutoAnswerRequest,
+                               CreateTaskRequest, QuestionAnswerRequest, RunNodeRequest, TaskProjectRequest,
+                               clean_pr_url)
 from .deps import AppState, get_state, http_error
 from sqlalchemy import select
 from ..database.models import NodeRun, RunEvidence
@@ -253,6 +254,15 @@ async def cancel_task(jira_key: str, state: AppState = Depends(get_state)):
         raise http_error(exc)
 
 
+@router.post("/{jira_key}/resume")
+async def resume_task(jira_key: str, state: AppState = Depends(get_state)):
+    """Let a task parked by question mode "pause" continue."""
+    try:
+        return await state.engine.resume_from_pause(jira_key)
+    except WorkflowError as exc:
+        raise http_error(exc)
+
+
 @router.post("/{jira_key}/archive")
 async def archive_task(jira_key: str, state: AppState = Depends(get_state)):
     try:
@@ -313,6 +323,16 @@ async def answer_question(
 ):
     try:
         return await state.engine.answer_question(jira_key, str(question_uid), req.answer, path=req.path)
+    except WorkflowError as exc:
+        raise http_error(exc)
+
+
+@router.post("/{jira_key}/auto-answer")
+async def set_auto_answer(jira_key: str, req: AutoAnswerRequest, state: AppState = Depends(get_state)):
+    """Choose the task's question mode: auto (say yes to everything), ask (wait for a reply),
+    pause (park after a question until a human resumes, answers, or stops)."""
+    try:
+        return await state.engine.set_auto_answer(jira_key, req.mode)
     except WorkflowError as exc:
         raise http_error(exc)
 

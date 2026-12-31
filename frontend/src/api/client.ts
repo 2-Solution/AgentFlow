@@ -129,6 +129,9 @@ export const api = {
   validateRepository: (path: string, baseBranch?: string | null, projectRelativePath?: string | null) =>
     post<RepositoryValidation>('/api/tasks/validate-repository', { path, baseBranch, projectRelativePath }),
   cancelTask: (key: string) => post<TaskSnapshot>(`/api/tasks/${encodeURIComponent(key)}/cancel`),
+  setQuestionMode: (key: string, mode: 'auto' | 'ask' | 'pause') =>
+    post<TaskSnapshot>(`/api/tasks/${encodeURIComponent(key)}/auto-answer`, { mode }),
+  resumeTask: (key: string) => post<TaskSnapshot>(`/api/tasks/${encodeURIComponent(key)}/resume`),
   archiveTask: (key: string) => post<TaskSnapshot>(`/api/tasks/${encodeURIComponent(key)}/archive`),
   unarchiveTask: (key: string) => post<TaskSnapshot>(`/api/tasks/${encodeURIComponent(key)}/unarchive`),
   setTaskProject: (key: string, projectId: number | null) =>

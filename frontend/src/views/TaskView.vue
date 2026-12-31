@@ -105,6 +105,33 @@ const statusMessageTone = computed(() => {
     return current.status === 'NEEDS_HUMAN_REVIEW' ? 'warn' : 'info';
 });
 const openQuestions = computed(() => task.value?.questions.filter((question) => question.actionable) ?? []);
+
+// How the task handles its agents' questions: auto answers them ("say yes to everything"), ask
+// waits for a human reply, pause parks the workflow on a question until a human decides.
+const questionModes = [
+  { value: 'auto', label: 'Auto', hint: 'Answer every question automatically ("say yes to everything")' },
+  { value: 'ask', label: 'Ask', hint: 'Wait for a human answer on every question' },
+  { value: 'pause', label: 'Pause', hint: 'Park the workflow on a question until you resume, answer or stop' },
+] as const;
+const setQuestionMode = async (mode: 'auto' | 'ask' | 'pause'): Promise<void> => {
+  if (!task.value || mode === task.value.questionMode) return;
+  try {
+    await store.setQuestionMode(task.value.jiraKey, mode);
+  } catch {
+    // The snapshot the store keeps is the server's answer; nothing else to do.
+  }
+};
+const resumeFromPause = async (): Promise<void> => {
+  if (!task.value) return;
+  try {
+    await store.resumeTask(task.value.jiraKey);
+  } catch {
+    // Same: the store's snapshot is the server's answer.
+  }
+};
+const parkedOnQuestion = computed(() =>
+  !!task.value && task.value.status === 'NEEDS_HUMAN_REVIEW'
+  && (task.value.statusMessage ?? '').startsWith('Question mode pause'));
 const terminalRoles = computed(() => {
     const sessions = task.value?.sessions.filter(
         (session) => session.status === 'running' && session.paneId,
@@ -554,6 +581,17 @@ watch(() => route.query.node, (key) => {
     <WorktreeSetup v-if="task.worktreeSetup?.length" :key="task.jiraKey" :task="task" />
     <div v-if="task.statusMessage" class="alert" :class="statusMessageTone">
       {{ task.statusMessage }}
+      <button v-if="parkedOnQuestion" type="button" class="small" :disabled="actionBusy" @click="resumeFromPause">Resume workflow</button>
+    </div>
+    <div class="row question-mode-row">
+      <span class="muted small">Questions:</span>
+      <div class="question-modes" role="group" aria-label="How the task handles its agents' questions">
+        <button v-for="option in questionModes" :key="option.value" type="button"
+          :class="{ active: task.questionMode === option.value }" :title="option.hint"
+          :disabled="actionBusy" @click="setQuestionMode(option.value)">{{ option.label }}</button>
+      </div>
+      <span v-if="task.questionMode === 'auto'" class="muted small">Agents get a "yes" to every question.</span>
+      <span v-else-if="task.questionMode === 'pause'" class="muted small">A question parks the workflow until you decide.</span>
     </div>
     <div v-if="task.autopilot?.askedReporter" class="alert">
       Autopilot asked these on {{ task.autopilot.ticketKey }} and continues when the reporter answers. You can also

@@ -47,6 +47,14 @@ class Database:
         self._upgrade_review_findings_evidence()
         self._upgrade_autopilot_tasks_pr()
         self._upgrade_autopilot_questions()
+        self._upgrade_tasks_auto_answer()
+
+    def _upgrade_tasks_auto_answer(self) -> None:
+        """Add the per-task question mode (auto / ask / pause) to existing local databases."""
+        with self.engine.begin() as connection:
+            columns = {column["name"] for column in inspect(connection).get_columns("tasks")}
+            if "auto_answer" not in columns:
+                connection.exec_driver_sql("ALTER TABLE tasks ADD COLUMN auto_answer VARCHAR(16) NOT NULL DEFAULT 'ask'")
 
     def _upgrade_autopilot_questions(self) -> None:
         """Add what Jira autopilot needs to ask a ticket's reporter to existing local databases."""

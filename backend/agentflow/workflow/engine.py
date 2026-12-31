@@ -177,6 +177,11 @@ def _recorded_start_sha(run_dir: str | None) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+# The per-task question modes: "auto" answers questions ("say yes to everything"), "ask" waits
+# for a human reply, "pause" parks the workflow on a question until a human decides.
+QUESTION_MODES = ("auto", "ask", "pause")
+
+
 class WorkflowEngine:
     def __init__(
         self,
@@ -1015,6 +1020,9 @@ class WorkflowEngine:
         return await self._publish(jira_key)
 
     async def cancel_task(self, jira_key: str) -> dict[str, Any]:
+        return await self._cancel(jira_key)
+
+    async def _cancel(self, jira_key: str) -> dict[str, Any]:
         verification = self._verification_tasks.get(jira_key.upper())
         if verification is not None:
             verification.cancel()
@@ -1976,6 +1984,22 @@ class WorkflowEngine:
                 run.state = NodeState.WAITING_FOR_USER
                 self._log(session, task, f"{node.label} asked: {message}", node_key=node.key, level="warning")
                 result = {"ok": True, "state": node.state, "runId": run.id}
+                mode = task.auto_answer or "ask"
+        if mode == "auto":
+            # The task answers its questions before a human ever sees them ("say yes").
+            await self.auto_answer_pending(jira_key)
+            result = self.snapshot(jira_key)
+        elif mode == "pause":
+            # Park the workflow so the question is read, not answered: the task shows as
+            # needing a human, its agents keep their pane, and the human then resumes, answers
+            # the question, or stops the task.
+            with self.db.session() as session:
+                task = self._load_task(session, jira_key)
+                if task.status == TaskStatus.ACTIVE:
+                    task.status = TaskStatus.NEEDS_HUMAN_REVIEW
+                    task.status_message = "Question mode pause: the workflow is parked on an agent question"
+                    self._log(session, task, "Workflow parked on a question (question mode pause)", level="warning")
+            result = self.snapshot(jira_key)
         await self._publish(jira_key)
         return result
 
@@ -2054,11 +2078,118 @@ class WorkflowEngine:
                     else:
                         self._set_state(session, task, node, NodeState.RUNNING, "All replies sent; agent resumed")
                         run.state = NodeState.RUNNING
+                        # A task parked on a question (mode "pause") runs on once its last
+                        # question is answered; the mode stays, the next question parks again.
+                        if task.status == TaskStatus.NEEDS_HUMAN_REVIEW and (task.status_message or "").startswith("Question mode pause") \
+                                and not self._open_question_count_any(session, task):
+                            task.status = TaskStatus.ACTIVE
+                            task.status_message = None
                     self._log(session, task, f"Human replied to question {question.uid}" + (f" via {via}" if via else ""),
                               node_key=node.key, data={"via": via} if via else None)
         if not already_answered:
             return await self._publish(jira_key)
         return self.snapshot(jira_key)
+
+    @staticmethod
+    @staticmethod
+    def _auto_answer_path(question: AgentQuestion) -> list[int]:
+        """The path ("say yes") to answer `question` with. On a decision tree: among the branches
+        without a follow-up question (its follow-up would itself need an answer) a recommended
+        branch wins, else the first. Flat questions take their first choice; a question with
+        nothing to choose gets an empty path, so the answer is free text ("yes")."""
+        level = question.decision.get("choices") or [] if question.decision else []
+        if question.decision is not None and not level:
+            # A tree without any branch (only context or risk): nothing to pick, free text.
+            return []
+        if level:
+            open_branches = [index for index, branch in enumerate(level) if not branch.get("followUp")]
+            for index in open_branches:
+                if level[index].get("recommended"):
+                    return [index]
+            return [open_branches[0]] if open_branches else []
+        if question.choices:
+            return [0]
+        return []
+
+    async def auto_answer_pending(self, jira_key: str) -> list[str]:
+        """Answer every open question of a task ("say yes to everything"), oldest first; free-text
+        questions get a plain "yes". Returns the answered question uids; a question that cannot be
+        answered right now (its pane is gone, another answer came in) is skipped, not fatal."""
+        with self.db.session() as session:
+            task = self._load_task(session, jira_key)
+            if (task.auto_answer or "ask") != "auto":
+                return []
+            open_uids = [q.uid for q in session.scalars(select(AgentQuestion).where(
+                AgentQuestion.task_id == task.id, AgentQuestion.answered.is_(False)
+            ).order_by(AgentQuestion.created_at, AgentQuestion.id))]
+        answered = []
+        for uid in open_uids:
+            try:
+                path = None
+                with self.db.session() as session:
+                    task = self._load_task(session, jira_key)
+                    question = session.scalar(select(AgentQuestion).where(
+                        AgentQuestion.task_id == task.id, AgentQuestion.uid == uid))
+                    if question is None or question.answered:
+                        continue
+                    path = self._auto_answer_path(question)
+                    if path:
+                        await self.answer_question(jira_key, uid, via="auto-answer", path=path)
+                    else:
+                        # Nothing to pick (a question with no choices and no tree, or one whose
+                        # every branch needs a follow-up): the answer is free text, "yes".
+                        await self.answer_question(jira_key, uid, "yes", via="auto-answer")
+                    answered.append(uid)
+            except WorkflowError:
+                continue
+        return answered
+
+    async def set_auto_answer(self, jira_key: str, mode: str) -> dict[str, Any]:
+        """Choose how the task handles its agents' questions: "auto" answers them (everything
+        still open included), "ask" waits for a human reply, "pause" parks the workflow after a
+        question so a human can read it and then resume, answer it, or stop the task."""
+        if mode not in QUESTION_MODES:
+            raise WorkflowError(f"Unknown question mode '{mode}'", 422)
+        async with self._lock(jira_key):
+            with self.db.session() as session:
+                task = self._load_task(session, jira_key)
+                if (task.auto_answer or "ask") == mode:
+                    return self.snapshot(jira_key)
+                task.auto_answer = mode
+                if mode == "auto" and task.status == TaskStatus.NEEDS_HUMAN_REVIEW and (task.status_message or "").startswith("Question mode pause"):
+                    task.status = TaskStatus.ACTIVE
+                    task.status_message = None
+                if mode == "pause" and task.status == TaskStatus.ACTIVE and self._open_question_count_any(session, task):
+                    # A question was already waiting when the mode changed: park on it now.
+                    task.status = TaskStatus.NEEDS_HUMAN_REVIEW
+                    task.status_message = "Question mode pause: the workflow is parked on an agent question"
+                self._log(session, task, f"Question mode set to {mode}"
+                          + (" (say yes to everything)" if mode == "auto" else ""))
+        if mode == "auto":
+            await self.auto_answer_pending(jira_key)
+        return self.snapshot(jira_key)
+
+    def _open_question_count_any(self, session: Session, task: Task) -> int:
+        return session.scalar(select(func.count()).select_from(AgentQuestion).where(
+            AgentQuestion.task_id == task.id, AgentQuestion.answered.is_(False))) or 0
+
+    async def resume_from_pause(self, jira_key: str) -> dict[str, Any]:
+        """Let a task parked by question mode "pause" continue (its agents are still running)."""
+        async with self._lock(jira_key):
+            with self.db.session() as session:
+                task = self._load_task(session, jira_key)
+                if task.status != TaskStatus.NEEDS_HUMAN_REVIEW or not (task.status_message or "").startswith("Question mode pause"):
+                    raise WorkflowError("This task is not parked by a paused question", 409)
+                task.status = TaskStatus.ACTIVE
+                task.status_message = None
+                still_waiting = session.scalar(select(func.count()).select_from(AgentQuestion).where(
+                    AgentQuestion.task_id == task.id, AgentQuestion.answered.is_(False)))
+                if still_waiting:
+                    task.status = TaskStatus.NEEDS_HUMAN_REVIEW
+                    task.status_message = "Question mode pause: the workflow is parked on an agent question"
+                self._log(session, task, "Workflow resumed from a paused question")
+        return await self._publish(jira_key)
+
 
     async def terminal_target(self, jira_key: str, role: str) -> tuple[str, str]:
         """Resolve a read-only stream target from the task's active, tracked agent session."""
@@ -3643,6 +3774,7 @@ class WorkflowEngine:
             "maxRequirementsRevisions": task.max_requirements_revisions, "currentSha": task.current_sha,
             "prUrl": task.pr_url, "prCreatedAt": _iso(task.pr_created_at), "mergedAt": _iso(task.merged_at),
             "prBaseBranch": task.pr_base_branch, "prSyncPaused": task.pr_sync_paused, "archivedAt": _iso(task.archived_at), "projectId": task.project_id,
+            "questionMode": task.auto_answer or "ask",
             "createdAt": _iso(task.created_at), "updatedAt": _iso(task.updated_at),
         }
 

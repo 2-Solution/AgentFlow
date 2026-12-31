@@ -353,6 +353,14 @@ class QuestionAnswerRequest(BaseModel):
         return self
 
 
+class AutoAnswerRequest(BaseModel):
+    """How a task handles its agents' questions. `auto` answers them ("say yes to everything"),
+    `ask` waits for a human reply, `pause` parks the workflow after a question until a human
+    decides (resume, answer it, or stop the task)."""
+    mode: Literal["auto", "ask", "pause"]
+    model_config = ConfigDict(extra="forbid")
+
+
 class CompleteRequest(BaseModel):
     role: str
     run_id: int | None = Field(None, alias="runId")
