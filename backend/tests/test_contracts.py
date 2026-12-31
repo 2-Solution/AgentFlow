@@ -39,6 +39,7 @@ def _fake_checkout(monkeypatch, tmp_path):
 
 
 def test_default_config_written_on_first_launch_keeps_data_in_the_checkout(monkeypatch, tmp_path):
+    monkeypatch.delenv("AGENTFLOW_HOME", raising=False)  # the container sets it; this test simulates a checkout
     project_root = _fake_checkout(monkeypatch, tmp_path)
     path = tmp_path / "config.json"
     config = load_config(path)
@@ -61,6 +62,14 @@ def test_an_agentflow_home_instance_does_not_share_the_checkout_data(monkeypatch
     _fake_checkout(monkeypatch, tmp_path)
     monkeypatch.setenv("AGENTFLOW_HOME", str(tmp_path / "other"))
     assert config_module.fresh_config().app.data_directory == "~/.agentflow"
+
+
+def test_every_fresh_config_carries_a_generated_access_token(monkeypatch):
+    monkeypatch.setattr(config_module, "source_checkout", lambda: None)
+    first = config_module.fresh_config()
+    second = config_module.fresh_config()
+    assert len(first.server.access_token) >= 32
+    assert first.server.access_token != second.server.access_token
 
 
 def test_relative_paths_are_relative_to_the_agentflow_folder_not_the_current_directory(monkeypatch, tmp_path):

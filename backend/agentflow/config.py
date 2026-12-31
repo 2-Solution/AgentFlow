@@ -21,6 +21,7 @@ import json
 import logging
 import os
 import re
+import secrets
 from pathlib import Path
 from typing import Literal
 
@@ -622,13 +623,16 @@ CHECKOUT_DATA_DIRECTORY = "data/.agentflow"
 def fresh_config() -> Config:
     """The configuration a first launch or `agentflow setup` writes: the built-in defaults, except that
     a source checkout keeps its data inside the AgentFlow folder (relative, so it moves with it). A separate
-    instance under AGENTFLOW_HOME must not share that data, so it keeps the defaults."""
+    instance under AGENTFLOW_HOME must not share that data, so it keeps the defaults. Every fresh config
+    carries a generated personal access token for the web UI sign-in."""
+    token = secrets.token_urlsafe(24)
     if source_checkout() is None or os.environ.get("AGENTFLOW_HOME"):
-        return Config()
+        return Config.model_validate({"server": {"accessToken": token}})
     data = CHECKOUT_DATA_DIRECTORY
     return Config.model_validate({
         "app": {"dataDirectory": data, "databasePath": f"{data}/agentflow.db"},
         "workspace": {"worktreeDirectory": f"{data}/worktrees", "taskDirectory": f"{data}/tasks"},
+        "server": {"accessToken": token},
     })
 
 
