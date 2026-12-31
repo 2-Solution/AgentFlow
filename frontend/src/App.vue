@@ -108,10 +108,12 @@ onMounted(async () => {
     try {
         await router.isReady();
         await pairFromLink();
-        if (!paired.value && !isDesktop) await connectLocal();
     } finally {
         starting.value = false;
     }
+    // Not behind router.isReady(): the loopback login must run even when the router
+    // is still resolving, or a slow route never reaches the code-less connection.
+    if (!paired.value && !isDesktop) await connectLocal();
 });
 onBeforeUnmount(() => {
     window.removeEventListener('agentflow:unpaired', unpair);
