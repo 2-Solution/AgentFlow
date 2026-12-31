@@ -407,7 +407,10 @@ class TmuxService:
         ttyd = resolve_executable("ttyd")
         if not ttyd:
             return
-        argv = [ttyd, "-p", str(port), "-i", "127.0.0.1", "-W", "--", "tmux", "attach", "-t", session]
+        # -i 0.0.0.0: the container's published ports forward to the container's eth0
+        # address, so a loopback-only bind is unreachable from outside (the Docker
+        # network is LAN-internal; basic auth via AGENTFLOW_TTYD_USER/PASS gates access)
+        argv = [ttyd, "-p", str(port), "-i", "0.0.0.0", "-W", "--", "tmux", "attach", "-t", session]
         user = os.environ.get("AGENTFLOW_TTYD_USER")
         password = os.environ.get("AGENTFLOW_TTYD_PASS")
         if user and password:
