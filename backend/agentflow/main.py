@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+import secrets
 import sys
 import time
 from uuid import uuid4
@@ -101,9 +102,12 @@ def create_app(config: Config | None = None, config_file: Path | None = None) ->
             chat = start_chat(config, app.state.agentflow.engine, config_file)
             pr_sync = PrSync(app.state.agentflow.engine)
             pr_sync.start()
-            code = app.state.human.pairing_code
-            print(f"AgentFlow browser pairing code: {code}", flush=True)
-            print(f"Open {ui_base}/#pair={code} to pair this browser.", flush=True)
+            if config.server.access_token:
+                print(f"AgentFlow UI: {ui_base} — sign in with the accessToken from config.json.", flush=True)
+            else:
+                code = app.state.human.pairing_code
+                print(f"AgentFlow browser pairing code: {code}", flush=True)
+                print(f"Open {ui_base}/#pair={code} to pair this browser.", flush=True)
             yield
         except Exception:
             diagnostics.log.exception('application.failed')
@@ -146,7 +150,10 @@ def create_app(config: Config | None = None, config_file: Path | None = None) ->
         path = request.url.path
         if path.startswith("/api/") and request.method != "OPTIONS" and path not in ("/api/health", "/api/auth/session"):
             try:
-                if path in ("/api/auth/pair", "/api/auth/local"):
+                if path == "/api/auth/token":
+                    if not allowed_origin(request.headers.get("origin"), request.headers.get("host", "")):
+                        raise HTTPException(403, "Use the local browser UI")
+                elif path in ("/api/auth/pair", "/api/auth/local"):
                     if not allowed_origin(request.headers.get("origin"), request.headers.get("host", "")):
                         raise HTTPException(403, "Use the local browser UI")
                 elif "/agent/" in path or request.headers.get("authorization"):
@@ -168,6 +175,24 @@ def create_app(config: Config | None = None, config_file: Path | None = None) ->
             except HTTPException as exc:
                 return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
         return await call_next(request)
+
+    @app.post("/api/auth/token")
+    async def token_login(request: Request):
+        """Sign in with the personal accessToken from config.json (works from any machine)."""
+        try:
+            body = await request.json()
+        except ValueError as exc:
+            raise HTTPException(422, "Expected a JSON object") from exc
+        if not isinstance(body, dict) or not isinstance(body.get("token"), str):
+            raise HTTPException(422, "Expected an access token")
+        expected = config.server.access_token
+        if not expected or not secrets.compare_digest(body["token"], expected):
+            raise HTTPException(401, "Wrong access token")
+        token = app.state.human.login_local()
+        await broadcaster.revoke()
+        response = JSONResponse({"ok": True})
+        response.set_cookie(COOKIE, token, max_age=400 * 24 * 3600, httponly=True, samesite="strict")
+        return response
 
     @app.post("/api/auth/local")
     async def local_login(request: Request):

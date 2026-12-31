@@ -28,6 +28,7 @@ const paired = ref(false);
 // Until the first session check and any pairing link are done, the desktop is still connecting.
 const starting = ref(true);
 const code = ref('');
+const token = ref('');
 const error = ref('');
 const busy = ref(false);
 
@@ -64,18 +65,19 @@ const pair = async (value = code.value) => {
     }
 };
 
-// A browser on the machine itself connects without a code; only failures that are not
-// "this is not the local machine" replace the form above with an error.
-const connectLocal = async () => {
+// Sign in with the personal accessToken from config.json (printed by `agentflow setup`
+// or set manually). Works from any machine; the cookie is HttpOnly and survives restarts.
+const signIn = async (value = token.value) => {
     busy.value = true;
     error.value = '';
     try {
-        const response = await fetch('/api/auth/local', { method: 'POST' });
-        if (!response.ok) {
-            const detail = (await response.json()).detail as string;
-            if (response.status !== 403 || !detail.includes('pairing code')) throw new Error(detail);
-            return;
-        }
+        const response = await fetch('/api/auth/token', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: value.trim() }),
+        });
+        if (!response.ok) throw new Error((await response.json()).detail);
+        token.value = '';
         start();
     } catch (cause) {
         error.value = (cause as Error).message;
@@ -111,9 +113,6 @@ onMounted(async () => {
     } finally {
         starting.value = false;
     }
-    // Not behind router.isReady(): the loopback login must run even when the router
-    // is still resolving, or a slow route never reaches the code-less connection.
-    if (!paired.value && !isDesktop) await connectLocal();
 });
 onBeforeUnmount(() => {
     window.removeEventListener('agentflow:unpaired', unpair);
@@ -141,16 +140,19 @@ onBeforeUnmount(() => {
         <button class="primary" @click="retryDesktop">Retry connection</button>
         <p class="small muted">If retry fails, close and reopen AgentFlow. Closing with active agents requires confirmation before stopping them.</p>
       </section>
-      <form v-else class="panel" @submit.prevent="pair()">
-        <h2>Connect this browser</h2>
-        <p>Browsers on the machine itself connect automatically. From another machine, open the
-          pairing link shown in the AgentFlow backend terminal, or enter its one-time code.</p>
+      <form v-else class="panel" @submit.prevent="signIn()">
+        <h2>Sign in</h2>
+        <p>Enter the <strong>accessToken</strong> from AgentFlow's <code>config.json</code> (or its backend
+          terminal). The session stays signed in on this browser.</p>
         <label class="field">
-          <span>Pairing code</span>
-          <input v-model="code" type="password" autocomplete="off" />
+          <span>Access token</span>
+          <input v-model="token" type="password" autocomplete="current-password" required />
         </label>
         <p v-if="error" class="alert error">{{ error }}</p>
-        <button class="primary" :disabled="busy || !code.trim()">Connect with code</button>
+        <button class="primary" :disabled="busy || !token.trim()">Sign in</button>
+        <p class="small muted">No token? One is generated on first start; find it under
+          <code>server.accessToken</code> in <code>config.json</code>. Older pairing links still work —
+          open the link from the backend terminal.</p>
       </form>
     </main>
     <ToastHost />

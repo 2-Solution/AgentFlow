@@ -86,6 +86,10 @@ class AppConfig(_Model):
 class ServerConfig(_Model):
     host: Literal["127.0.0.1", "localhost", "::1"] = "127.0.0.1"
     port: int = 8765
+    # Personal access token for the web UI. When set, the backend prints the UI URL with
+    # the token on startup; entering it once signs the browser in permanently (no pairing
+    # code, no session cookie dance). Empty keeps the pairing-code flow.
+    access_token: str = Field("", alias="accessToken")
     # Windows: start.sh restarts itself elevated (UAC prompt), so worktree cleanup can close
     # processes running as administrator. Everything the backend launches, agents included,
     # then runs as administrator too.
