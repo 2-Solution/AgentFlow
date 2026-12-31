@@ -15,11 +15,16 @@ FROM python:3.12-bookworm
 ENV DEBIAN_FRONTEND=noninteractive PYTHONUNBUFFERED=1
 
 # apt and pip are retried with a growing backoff (deploy machines' DNS/PyPI answers fail
-# intermittently, same pattern as the other stack Dockerfiles).
+# intermittently, same pattern as the other stack Dockerfiles). ttyd is not in Debian's
+# archive, so it comes from its GitHub release (static musl binary, pinned version).
+ARG TTYD_VERSION=1.7.7
 RUN for i in 1 2 3; do \
         apt-get update -o Acquire::Retries=5 && \
-        apt-get install -y --no-install-recommends git curl ca-certificates unzip less nodejs npm tmux ttyd && \
-        rm -rf /var/lib/apt/lists/* && exit 0; \
+        apt-get install -y --no-install-recommends git curl ca-certificates unzip less nodejs npm tmux && \
+        rm -rf /var/lib/apt/lists/* && \
+        curl -fsSL -o /usr/local/bin/ttyd \
+            "https://github.com/tsl0922/ttyd/releases/download/${TTYD_VERSION}/ttyd.x86_64" && \
+        chmod 755 /usr/local/bin/ttyd && ttyd --version && exit 0; \
         echo "apt-get attempt $i failed, retrying"; sleep $((i*15)); \
     done; exit 1
 
