@@ -90,7 +90,7 @@ def implementer(snapshot):
 
 
 def test_snapshot_estimates_each_agent_stage_from_its_past_runs(engine):
-    engine.config.harnesses["codex"].billing_mode = "metered"
+    engine.config.harnesses["claude"].billing_mode = "metered"
     snapshot = engine.snapshot("TEST-1")
     assert implementer(snapshot)["costEstimate"]["enough"] is False
     assert next(n for n in snapshot["nodes"] if n["key"] == wf.REQUIREMENTS_GATE)["costEstimate"] is None
@@ -103,14 +103,14 @@ def test_snapshot_estimates_each_agent_stage_from_its_past_runs(engine):
 
 
 def test_the_most_recent_runs_are_the_ones_counted(engine):
-    engine.config.harnesses["codex"].billing_mode = "metered"
+    engine.config.harnesses["claude"].billing_mode = "metered"
     finished_runs(engine, wf.IMPLEMENTER, [9.0] * 3, day=1)  # older than the last 20
     finished_runs(engine, wf.IMPLEMENTER, [1.0] * 20, day=2)
     assert implementer(engine.snapshot("TEST-1"))["costEstimate"]["high"] == 1.0
 
 
 def test_failed_runs_count_and_running_ones_do_not(engine):
-    engine.config.harnesses["codex"].billing_mode = "metered"
+    engine.config.harnesses["claude"].billing_mode = "metered"
     finished_runs(engine, wf.IMPLEMENTER, [1.0, 2.0], state="FAILED")
     finished_runs(engine, wf.IMPLEMENTER, [3.0], state="RUNNING")
     assert implementer(engine.snapshot("TEST-1"))["costEstimate"]["runs"] == 2
@@ -119,7 +119,7 @@ def test_failed_runs_count_and_running_ones_do_not(engine):
 
 
 def test_an_estimate_never_changes_the_budget(engine):
-    engine.config.harnesses["codex"].billing_mode = "metered"
+    engine.config.harnesses["claude"].billing_mode = "metered"
     with engine.db.session() as session:
         before = budget_status(session, engine._load_task(session, "TEST-1"), engine.config.workflow.cost_controls)
     engine.snapshot("TEST-1")
@@ -130,7 +130,7 @@ def test_an_estimate_never_changes_the_budget(engine):
 
 
 def test_route_estimate_lists_each_routes_stages_with_the_agents_they_would_get(engine):
-    engine.config.harnesses["codex"].billing_mode = "metered"
+    engine.config.harnesses["claude"].billing_mode = "metered"
     finished_runs(engine, wf.IMPLEMENTER, [0.25, 0.5, 0.75])
     direct = engine.cost_estimate("direct", {})
     assert [s["key"] for s in direct["stages"]] == [

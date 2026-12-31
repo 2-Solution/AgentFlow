@@ -472,7 +472,7 @@ class AgentConfig(_Model):
 class AgentsConfig(_Model):
     architect: AgentConfig = AgentConfig(harness="claude")
     orchestrator: AgentConfig | None = None
-    implementer: AgentConfig = AgentConfig(harness="codex")
+    implementer: AgentConfig = AgentConfig(harness="claude")
     code_reviewer: AgentConfig = Field(AgentConfig(harness="claude"), alias="codeReviewer")
     security_reviewer: AgentConfig = Field(AgentConfig(harness="claude"), alias="securityReviewer")
 

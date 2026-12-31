@@ -134,7 +134,10 @@
       "type": "claude",
       "displayName": "Claude Code",
       "command": "claude",
-      "args": [],
+      "args": [
+        "--permission-mode",
+        "acceptEdits"
+      ],
       "env": {},
       "modelArgument": null,
       "reasoningArgument": null,
@@ -216,7 +219,7 @@
     },
     "orchestrator": null,
     "implementer": {
-      "harness": "codex",
+      "harness": "claude",
       "model": null,
       "reasoning": "high"
     },

@@ -12,7 +12,7 @@ def test_example_config_is_valid():
     raw = json.loads((Path(__file__).resolve().parents[2] / "config.example.json").read_text())
     config = Config.model_validate(raw)
     config.validate_references()
-    assert config.agents.implementer.harness == "codex"
+    assert config.agents.implementer.harness == "claude"
 
 
 def test_unknown_harness_reference_rejected(tmp_path):

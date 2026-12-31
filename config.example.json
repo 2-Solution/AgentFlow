@@ -177,7 +177,7 @@
     },
 
     "implementer": {
-      "harness": "codex",
+      "harness": "claude",
       "model": null,
       "reasoning": "high"
     },

@@ -142,7 +142,7 @@ async def test_metered_approval_keeps_the_stage_failed(retrying):
     engine = retrying
     first = await start(engine)
     engine.config.workflow.cost_controls = CostControls(requireMeteredApproval=True)
-    engine.config.harnesses["codex"].billing_mode = "metered"
+    engine.config.harnesses["claude"].billing_mode = "metered"
     await engine.agent_exited("TEST-1", "implementer", first, 1)
     await settle(engine)
     node = node_of(engine)

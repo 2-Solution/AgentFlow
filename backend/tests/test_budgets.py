@@ -66,7 +66,7 @@ async def test_launch_pauses_without_creating_a_run_when_budget_exhausted(engine
 @pytest.mark.asyncio
 async def test_metered_approval_is_for_exact_model_and_does_not_bypass_budget(engine):
     engine.config.workflow.cost_controls = CostControls(requireMeteredApproval=True)
-    engine.config.harnesses["codex"].billing_mode = "metered"
+    engine.config.harnesses["claude"].billing_mode = "metered"
     engine._start_agent_run_unlocked = AsyncMock()
     with engine.db.session() as session:
         task = engine._load_task(session, "TEST-1")
