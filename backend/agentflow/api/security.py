@@ -15,15 +15,31 @@ from ..database.models import AgentAccess, Task
 from ..workflow.states import POST_READY_STATUSES, TaskStatus
 
 COOKIE = "agentflow_human"
+# Loopback names a browser may use when it reaches the backend without a pairing code. Every
+# other peer (LAN, Docker port mapping, proxies) must pair; a code-less login from those
+# would be reachable by anything that can connect to the port.
+LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
 def digest(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def is_loopback_host(host: str | None) -> bool:
+    if not host:
+        return False
+    # TestClient reports "testclient" as the peer; treat it as the loopback machine,
+    # while the real server can never see it (only IP addresses reach client.host).
+    if host == "testclient":
+        return True
+    # The peer address arrives bare ("::1"), not as a URL authority, so do not parse it.
+    return host.strip("[]").lower() in LOOPBACK_HOSTS
+
+
 class HumanAccess:
     """One browser session that survives restarts. Only the token's hash is written to disk,
-    so reading the file does not grant access; pairing again replaces the session."""
+    so reading the file does not grant access; pairing again replaces the session.
+    Browsers on the machine itself (loopback Host) need no code; everyone else pairs."""
 
     def __init__(self, session_file: Path) -> None:
         self.pairing_code = secrets.token_urlsafe(24)
@@ -40,10 +56,8 @@ class HumanAccess:
         token = cookies.get(COOKIE, "")
         return bool(token and self.session_hash) and secrets.compare_digest(digest(token), self.session_hash)
 
-    def pair(self, code: str) -> str:
-        if not self.pairing_code or not secrets.compare_digest(code, self.pairing_code):
-            raise HTTPException(401, "Invalid or already used pairing code. Restart to pair again.")
-        self.pairing_code = ""
+    def _grant(self) -> str:
+        """Mint a session token, persist its hash and close the replaced session's sockets."""
         token = secrets.token_urlsafe(32)
         self.session_hash = digest(token)
         self.generation += 1
@@ -51,6 +65,16 @@ class HumanAccess:
         self.session_file.write_text(self.session_hash, encoding="utf-8")
         self.session_file.chmod(0o600)
         return token
+
+    def pair(self, code: str) -> str:
+        if not self.pairing_code or not secrets.compare_digest(code, self.pairing_code):
+            raise HTTPException(401, "Invalid or already used pairing code. Restart to pair again.")
+        self.pairing_code = ""
+        return self._grant()
+
+    def login_local(self) -> str:
+        """Code-less session for a browser on the machine itself (loopback peer)."""
+        return self._grant()
 
 
 def allowed_origin(origin: str | None, host: str) -> bool:

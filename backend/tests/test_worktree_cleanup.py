@@ -502,7 +502,9 @@ async def test_task_list_reports_worktree_existence_per_merged_task(ready):
 def test_cleanup_endpoint_requires_human_auth_origin_and_merged_status(client, ready):
     url = "/api/tasks/TEST-1/worktree/cleanup"
     payload = {"expectedSha": SHA}
+    client.cookies.set("agentflow_human", "stale-token")
     assert client.post(url, json=payload).status_code == 401
+    client.cookies.clear()
     assert client.post(url, json=payload, headers={"Authorization": "Bearer any"}).status_code == 403
     origin = {"Origin": "http://127.0.0.1"}
     code = client.app.state.human.pairing_code

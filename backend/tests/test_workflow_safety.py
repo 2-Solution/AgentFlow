@@ -324,7 +324,9 @@ def test_human_question_reply_requires_pairing_and_targets_server_tracked_pane(c
 
     path = f"/api/tasks/TEST-1/questions/{question_uid}/answer"
     origin = {"Origin": "http://127.0.0.1"}
+    client.cookies.set("agentflow_human", "stale-token")  # a session that is not the stored one
     assert client.post(path, json={"answer": "Yes"}, headers=origin).status_code == 401
+    client.cookies.clear()
     client.post("/api/auth/pair", json={"code": client.app.state.human.pairing_code}, headers=origin).raise_for_status()
     response = client.post(path, json={"answer": "Yes"}, headers=origin)
     assert response.status_code == 200
@@ -676,8 +678,7 @@ def test_agent_cannot_approve_or_read_other_task(client, engine):
                        json={"role": "implementer", "runId": run}).status_code == 200
 
 
-def test_pairing_is_required_and_one_time(client):
-    assert client.get("/api/tasks").status_code == 401
+def test_pairing_is_one_time_and_keeps_its_origin_check(client):
     code = client.app.state.human.pairing_code
     assert client.post("/api/auth/pair", json={"code": code}, headers={"Origin": "http://evil.invalid"}).status_code == 403
     headers = {"Origin": "http://127.0.0.1"}
@@ -685,6 +686,26 @@ def test_pairing_is_required_and_one_time(client):
     assert client.get("/api/tasks").status_code == 200
     assert client.post("/api/auth/pair", json={"code": code}, headers=headers).status_code == 401
     assert client.post("/api/tasks/TEST-1/cancel", headers={"Origin": "http://evil.invalid"}).status_code == 403
+
+
+def test_loopback_browsers_connect_without_a_code(client):
+    """The machine itself needs no code; anything else must pair (Docker port mappings)."""
+    assert client.get("/api/tasks").status_code == 401
+    assert client.post("/api/auth/local", headers={"Origin": "http://evil.invalid"}).status_code == 403
+    assert client.post("/api/auth/local", headers={"Origin": "http://127.0.0.1"}).status_code == 200
+    assert client.get("/api/tasks").status_code == 200
+
+
+def test_local_login_refuses_a_remote_peer():
+    """Only loopback addresses (and the TestClient peer) may log in without a code."""
+    from agentflow.api.security import is_loopback_host
+    assert is_loopback_host("127.0.0.1")
+    assert is_loopback_host("::1")
+    assert is_loopback_host("localhost")
+    assert is_loopback_host("testclient")
+    assert not is_loopback_host("192.168.30.201")
+    assert not is_loopback_host("172.25.0.1")
+    assert not is_loopback_host("")
 
 
 def test_paired_session_survives_restart_and_stores_only_a_hash(client, engine, capsys):

@@ -73,7 +73,9 @@ async def test_no_further_nodes_approvals_or_agent_signals_once_pr_created(ready
 def test_mark_pr_created_endpoint_validates_url_and_auth(client, ready):
     url = "/api/tasks/TEST-1/pr/created"
     payload = {"prUrl": "https://github.com/acme/repo/pull/1"}
+    client.cookies.set("agentflow_human", "stale-token")
     assert client.post(url, json=payload).status_code == 401
+    client.cookies.clear()
     origin = {"Origin": "http://127.0.0.1"}
     code = client.app.state.human.pairing_code
     assert client.post("/api/auth/pair", json={"code": code}, headers=origin).status_code == 200

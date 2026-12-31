@@ -5,10 +5,13 @@ backend restarts.
 
 ## Local approval protection and recovery
 
-On backend startup, open the **browser pairing link** printed in its terminal, or copy its one-time
-code into the UI. The paired browser receives an HttpOnly, SameSite=Strict session cookie that stays
-valid across backend restarts. Pairing again (with the new code from a later start) replaces the
-session and signs out the previous browser. Keep the backend terminal separate from agent terminals.
+A browser on the machine itself connects automatically: the UI logs in without any code when the
+backend is reachable on the loopback interface. Browsers elsewhere (e.g. through a Docker port
+mapping) still pair: on backend startup open the **browser pairing link** printed in its terminal,
+or copy its one-time code into the UI. Every connected browser receives an HttpOnly,
+SameSite=Strict session cookie that stays valid across backend restarts. Connecting or pairing
+again replaces the session and signs out the previous browser. Keep the backend terminal separate
+from agent terminals.
 Agent credentials authorize only the assigned task, role and run; they cannot approve, cancel,
 change settings or override blockers. `flowctl` commands in generated prompts include the explicit
 run ID; use that ID even when a persistent terminal retains an older environment.

@@ -34,7 +34,7 @@ from .api import instructions as instructions_api
 from .api import tasks as tasks_api
 from .api import workflow as workflow_api
 from .api.deps import AppState, WorkflowHTTPException
-from .api.security import COOKIE, HumanAccess, allowed_origin, authorize_agent
+from .api.security import COOKIE, HumanAccess, allowed_origin, authorize_agent, is_loopback_host
 from .config import SKIP_JIRA_CHECK, Config, ConfigError, config_path, jira_startup_problem, load_config
 from .database.database import Database
 from . import diagnostics
@@ -146,7 +146,7 @@ def create_app(config: Config | None = None, config_file: Path | None = None) ->
         path = request.url.path
         if path.startswith("/api/") and request.method != "OPTIONS" and path != "/api/health":
             try:
-                if path == "/api/auth/pair":
+                if path in ("/api/auth/pair", "/api/auth/local"):
                     if not allowed_origin(request.headers.get("origin"), request.headers.get("host", "")):
                         raise HTTPException(403, "Use the local browser UI")
                 elif "/agent/" in path or request.headers.get("authorization"):
@@ -168,6 +168,18 @@ def create_app(config: Config | None = None, config_file: Path | None = None) ->
             except HTTPException as exc:
                 return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
         return await call_next(request)
+
+    @app.post("/api/auth/local")
+    async def local_login(request: Request):
+        # Code-less login only for a browser that reaches the backend on the loopback
+        # interface; the peer address decides, never a header a remote browser sets.
+        if not is_loopback_host(request.client.host if request.client else ""):
+            raise HTTPException(403, "Use the pairing code to connect from another machine")
+        token = app.state.human.login_local()
+        await broadcaster.revoke()
+        response = JSONResponse({"ok": True})
+        response.set_cookie(COOKIE, token, max_age=400 * 24 * 3600, httponly=True, samesite="strict")
+        return response
 
     @app.post("/api/auth/pair")
     async def pair(request: Request):

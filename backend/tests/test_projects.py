@@ -281,6 +281,7 @@ def test_projects_are_human_actions(client):
     assert client.get("/api/projects", headers=agent).status_code == 403
     assert client.post("/api/projects", json={"name": "x"}, headers=agent).status_code == 403
     assert client.put("/api/tasks/TEST-1/project", json={"projectId": None}, headers=agent).status_code == 403
+    client.cookies.set("agentflow_human", "stale-token")
     assert client.get("/api/projects").status_code == 401
     headers = paired(client)
     assert client.post("/api/projects", json={"name": "x"},

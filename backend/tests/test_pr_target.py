@@ -181,7 +181,9 @@ async def test_open_pr_reports_a_failed_push(openable):
 
 def test_open_and_retarget_endpoints(client, openable):
     origin = {"Origin": "http://127.0.0.1"}
+    client.cookies.set("agentflow_human", "stale-token")
     assert client.post("/api/tasks/TEST-1/pr/open").status_code == 401
+    client.cookies.clear()
     code = client.app.state.human.pairing_code
     assert client.post("/api/auth/pair", json={"code": code}, headers=origin).status_code == 200
     result = client.post("/api/tasks/TEST-1/pr/open", headers=origin)

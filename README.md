@@ -256,7 +256,8 @@ powershell -ExecutionPolicy Bypass -File setup.ps1    # Windows
 
 The guided setup checks Python 3.12+, Node.js, Git and [Zellij](https://zellij.dev) 0.44+, and
 offers to install whatever is missing. It always asks first. Then it signs you in to your coding CLIs
-and writes `config.json`. Open the pairing link the backend prints, and you're in. See
+and writes `config.json`. Open http://127.0.0.1:<port> in a browser on the machine and you're in;
+no pairing code is needed locally. See
 [Installing AgentFlow](docs/installation.md) for manual setup and MCP prerequisites.
 
 ### Supported harnesses

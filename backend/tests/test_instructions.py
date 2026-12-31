@@ -228,7 +228,9 @@ async def test_preview_explicit_update_restart_and_history(parallel_engine):
 
 def test_operator_only_instruction_apis(client, engine):
     base = '/api/tasks/TEST-1/instructions'
+    client.cookies.set("agentflow_human", "stale-token")
     assert client.get(base).status_code == 401
+    client.cookies.clear()
     for method, path, payload in [
         ('GET', base, None), ('PUT', base + '/architect', {'content': 'bad', 'expectedHash': None}),
         ('POST', base + '/apply', {}), ('GET', '/api/projects/1/instructions', None),

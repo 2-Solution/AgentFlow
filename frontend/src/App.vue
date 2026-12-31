@@ -64,6 +64,26 @@ const pair = async (value = code.value) => {
     }
 };
 
+// A browser on the machine itself connects without a code; only failures that are not
+// "this is not the local machine" replace the form above with an error.
+const connectLocal = async () => {
+    busy.value = true;
+    error.value = '';
+    try {
+        const response = await fetch('/api/auth/local', { method: 'POST' });
+        if (!response.ok) {
+            const detail = (await response.json()).detail as string;
+            if (response.status !== 403 || !detail.includes('pairing code')) throw new Error(detail);
+            return;
+        }
+        start();
+    } catch (cause) {
+        error.value = (cause as Error).message;
+    } finally {
+        busy.value = false;
+    }
+};
+
 // The backend prints a link carrying the code in the fragment, which never reaches server logs.
 // It may arrive on first load or be pasted into an open tab (a hash-only navigation).
 let sessionChecked = false;
@@ -88,6 +108,7 @@ onMounted(async () => {
     try {
         await router.isReady();
         await pairFromLink();
+        if (!paired.value && !isDesktop) await connectLocal();
     } finally {
         starting.value = false;
     }
@@ -120,13 +141,14 @@ onBeforeUnmount(() => {
       </section>
       <form v-else class="panel" @submit.prevent="pair()">
         <h2>Connect this browser</h2>
-        <p>Open the pairing link shown in the AgentFlow backend terminal, or enter its one-time code.</p>
+        <p>Browsers on the machine itself connect automatically. From another machine, open the
+          pairing link shown in the AgentFlow backend terminal, or enter its one-time code.</p>
         <label class="field">
           <span>Pairing code</span>
-          <input v-model="code" type="password" autocomplete="off" required />
+          <input v-model="code" type="password" autocomplete="off" />
         </label>
         <p v-if="error" class="alert error">{{ error }}</p>
-        <button class="primary" :disabled="busy">Connect</button>
+        <button class="primary" :disabled="busy || !code.trim()">Connect with code</button>
       </form>
     </main>
     <ToastHost />
