@@ -248,7 +248,7 @@ const terminalWindowError = ref<string | null>(null);
 const openTerminalWindow = async (): Promise<void> => {
     terminalWindowError.value = null;
     try {
-        // With the Zellij web client enabled the backend answers with its URL; otherwise the
+        // With the web terminal (ttyd) enabled the backend answers with its URL; otherwise the
         // platform-specific window opening (a real terminal window on Windows) runs.
         if (task.value?.zellij.webUrl) {
             window.open(task.value.zellij.webUrl, '_blank', 'noopener');
@@ -611,7 +611,7 @@ watch(() => route.query.node, (key) => {
                   :disabled="!terminalRole"
                   v-if="task.zellij.attachCommand"
                   :title="task.zellij.webUrl
-                    ? 'Open this agent in the Zellij web client'
+                    ? 'Open this agent in the web terminal'
                     : 'Open this agent'"
                   @click="openTerminalWindow"
                 >Open window</button>

@@ -7,7 +7,7 @@ import pytest
 from agentflow.database.models import AgentSession, ImplementationWorkItem, Task
 from agentflow.services.git_workspace import BranchUnverified, GitError, WorktreeBusy
 from agentflow.services.worktree_processes import WorktreeHolder, WorktreeProcess
-from agentflow.services.zellij import ZellijError
+from agentflow.services.terminals import ZellijError
 from agentflow.workflow.engine import WorkflowError
 from agentflow.workflow.states import TaskStatus
 from test_workflow_safety import SHA, client, engine
@@ -251,7 +251,7 @@ async def test_failures_before_the_removal_are_logged_too(ready):
     with ready.db.session() as session:
         ready._load_task(session, "TEST-1").nodes[0].state = "COMPLETED"
     ready.zellij.kill_session.side_effect = ZellijError("session stuck")
-    with pytest.raises(WorkflowError, match="Zellij session"):
+    with pytest.raises(WorkflowError, match="tmux session"):
         await ready.cleanup_worktree("TEST-1", SHA)
     assert failure_logs(ready)[-1]["data"]["step"] == "closing the terminal session"
 
@@ -317,7 +317,7 @@ async def test_cleanup_kills_the_task_zellij_session_before_removing_the_worktre
 @pytest.mark.asyncio
 async def test_cleanup_fails_closed_when_session_cannot_be_killed(ready):
     ready.zellij.kill_session.side_effect = ZellijError("session stuck")
-    with pytest.raises(WorkflowError, match="Zellij session"):
+    with pytest.raises(WorkflowError, match="tmux session"):
         await ready.cleanup_worktree("TEST-1", SHA)
     ready.git.cleanup_worktree.assert_not_awaited()
 

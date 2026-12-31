@@ -26,7 +26,7 @@ from .services.github import GitHubCli, GitHubError
 from .services.jira_client import JiraError, JiraService
 from .services.media_frames import ToolMissing, resolve_tools
 from .services.process import ProcessError, resolve_executable, run
-from .services.zellij import ZellijService, version_supported
+from .services.terminals import ZellijService, version_supported
 from .workflow.usage import bundled_usage_command
 
 Status = Literal["ok", "warn", "fail"]
@@ -90,10 +90,10 @@ def _ui() -> Check:
 async def _zellij(config: Config) -> Check:
     version = await ZellijService(config.zellij).version()
     if not version:
-        return Check("Zellij", "fail", f"'{config.zellij.command}' not found; needs 0.44 or newer")
+        return Check("tmux", "fail", f"'{config.zellij.command}' not found; needs tmux 1.8 or newer")
     if not version_supported(version):
-        return Check("Zellij", "fail", f"{version} is too old; needs 0.44 or newer")
-    return Check("Zellij", "ok", version)
+        return Check("tmux", "fail", f"{version} is too old; needs tmux 1.8 or newer")
+    return Check("tmux", "ok", version)
 
 
 async def _version(executable: str) -> str:

@@ -164,10 +164,10 @@ async def test_a_run_without_a_recorded_start_lists_only_uncommitted_work(launch
 @pytest.mark.asyncio
 async def test_launch_failure_is_reported_as_never_started(launching):
     engine = launching
-    failed_attempt(engine, error="Could not open zellij tab", exit_code=None, launched=False)
+    failed_attempt(engine, error="Could not open tmux tab", exit_code=None, launched=False)
     await engine.run_node("TEST-1", wf.IMPLEMENTER)
     section = prompt_of_latest_run(engine).split(HEADING)[1]
-    assert "It never started" in section and "Could not open zellij tab" in section
+    assert "It never started" in section and "Could not open tmux tab" in section
     assert "progress report" not in section
 
 

@@ -199,20 +199,23 @@ class WorkflowConfig(_Model):
 
 
 class ZellijConfig(_Model):
-    command: str = "zellij"
+    """Terminal backend settings. The backend is tmux now (issue #1000); the class and
+    its config keys keep their historical names so existing configs stay valid."""
+
+    command: str = "tmux"
     session_prefix: str = Field("agentflow-", alias="sessionPrefix")
     web_client_enabled: bool = Field(False, alias="webClientEnabled")
+    # Base URL of the web client; only its host is used - the ttyd port per session is
+    # assigned from 8770 up (compose publishes 8770-8779).
     web_client_base_url: str = Field("http://127.0.0.1:8082", alias="webClientBaseUrl")
     # Shell used inside agent tabs to run the generated launcher script.
     # Auto-detected when null (pwsh → powershell on Windows, sh elsewhere).
     shell: str | None = None
-    # Windows only: terminal size of the hidden client that keeps each session sized
-    # (zellij lays out new tabs against an attached client's viewport). Kept above zellij's
-    # 50-column clientless default, which is how a new session's client is confirmed.
+    # Kept for config compatibility; tmux sizes panes from its own client, no hidden client.
     headless_cols: int = Field(200, alias="headlessCols", ge=60, le=1000)
     headless_rows: int = Field(50, alias="headlessRows", ge=10, le=500)
-    # Desktop app only: run agents in zellij sessions instead of its built-in terminals.
-    # This web backend always uses zellij and ignores it.
+    # Desktop app only: run agents in terminal sessions instead of its built-in terminals.
+    # This web backend always uses tmux and ignores it.
     use_in_desktop: bool = Field(False, alias="useInDesktop")
 
 

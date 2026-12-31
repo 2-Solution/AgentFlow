@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from agentflow.config import CostControls
 from agentflow.database.models import NodeRun, WorkflowEvent
-from agentflow.services.zellij import ZellijError
+from agentflow.services.terminals import ZellijError
 from agentflow.workflow import default_workflow as wf
 from test_retry_briefing import HEADING, launching, prompt_of_latest_run  # noqa: F401 - fixture
 from test_workflow_safety import add_run, engine, task_state  # noqa: F401 - fixture

@@ -1,5 +1,5 @@
 # AgentFlow (2-Solution/AgentFlow fork) as a Docker stack on the workstation (aipc#997).
-# The backend (FastAPI, Python >= 3.12) serves the built Vue frontend itself; zellij and the
+# The backend (FastAPI, Python >= 3.12) serves the built Vue frontend itself; tmux, ttyd and the
 # coding CLIs (claude) are baked in so the agent tabs work inside the container.
 FROM node:22-bookworm-slim AS frontend
 WORKDIR /build
@@ -18,29 +18,10 @@ ENV DEBIAN_FRONTEND=noninteractive PYTHONUNBUFFERED=1
 # intermittently, same pattern as the other stack Dockerfiles).
 RUN for i in 1 2 3; do \
         apt-get update -o Acquire::Retries=5 && \
-        apt-get install -y --no-install-recommends git curl ca-certificates unzip less nodejs npm socat && \
+        apt-get install -y --no-install-recommends git curl ca-certificates unzip less nodejs npm tmux ttyd && \
         rm -rf /var/lib/apt/lists/* && exit 0; \
         echo "apt-get attempt $i failed, retrying"; sleep $((i*15)); \
     done; exit 1
-
-# zellij (agent tabs). Pinned release; archive asset names change between versions, so the
-# download tries the known patterns and the extract accepts any layout.
-ARG ZELLIJ_VERSION=0.44.0
-RUN case "$(dpkg --print-architecture)" in \
-        amd64) ZARCH=x86_64 ;; \
-        arm64) ZARCH=aarch64 ;; \
-        *) echo "unsupported arch: $(dpkg --print-architecture)"; exit 1 ;; \
-    esac && \
-    for url in \
-        "https://github.com/zellij-org/zellij/releases/download/v${ZELLIJ_VERSION}/zellij-${ZARCH}-unknown-linux-musl.tar.gz" \
-        "https://github.com/zellij-org/zellij/releases/download/v${ZELLIJ_VERSION}/zellij-${ZARCH}-unknown-linux-musl-v${ZELLIJ_VERSION}.tar.gz"; do \
-        curl -fsSL -o /tmp/zellij.tar.gz "$url" && break; \
-        echo "zellij url failed: $url"; rm -rf /tmp/zj /tmp/zellij.tar.gz; \
-    done && \
-    mkdir -p /tmp/zj && tar -xz -C /tmp/zj -f /tmp/zellij.tar.gz && \
-    BIN=$(find /tmp/zj -type f -name zellij | head -n1) && \
-    install -m755 "$BIN" /usr/local/bin/zellij && \
-    rm -rf /tmp/zj /tmp/zellij.tar.gz && zellij --version
 
 # Claude Code CLI (harness "claude"); the agents run with the user's own credentials
 RUN for i in 1 2 3; do \
@@ -49,7 +30,7 @@ RUN for i in 1 2 3; do \
     done; echo "WARNING: claude CLI install failed"; exit 1
 
 # pre-answer Claude Code's first-run theme dialog so an unattended agent launch never stalls on
-# it (an interactive terminal picks the theme; a headless zellij pane cannot answer)
+# it (an interactive terminal picks the theme; a headless tmux pane cannot answer)
 RUN mkdir -p /root/.claude && printf '{\n  "theme": "dark"\n}\n' > /root/.claude/settings.json
 
 # the backend looks for frontend/dist beside its package; site-packages has no frontend folder,

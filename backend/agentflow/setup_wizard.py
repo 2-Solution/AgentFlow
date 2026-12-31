@@ -45,7 +45,7 @@ SIGN_IN = {
     "copilot": "run `copilot` and type /login inside it",
 }
 BILLING = ("subscription", "metered", "unknown")
-TOOL_FOR_CHECK = {"Git": "git", "Node.js": "node", "Zellij": "zellij"}
+TOOL_FOR_CHECK = {"Git": "git", "Node.js": "node", "tmux": "tmux"}
 
 
 class SetupAborted(Exception):

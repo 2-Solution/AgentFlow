@@ -8,24 +8,19 @@ automated route (Node.js, gh and dnf's ffmpeg on Linux) the wizard gives the dow
 
 from __future__ import annotations
 
-import hashlib
-import io as _io
 import os
-import platform
 import subprocess
 import sys
-import tarfile
-import urllib.request
 from pathlib import Path
 
 from .services.process import resolve_executable
 
 ROOT = Path(__file__).resolve().parents[2]
 
-WINGET = {"git": "Git.Git", "node": "OpenJS.NodeJS.LTS", "zellij": "Zellij.Zellij", "gh": "GitHub.cli",
+WINGET = {"git": "Git.Git", "node": "OpenJS.NodeJS.LTS", "tmux": "tmux", "gh": "GitHub.cli",
           "ffmpeg": "Gyan.FFmpeg", "claude": "Anthropic.ClaudeCode", "codex": "OpenAI.Codex",
           "copilot": "GitHub.Copilot"}
-BREW = {"git": ["git"], "node": ["node"], "zellij": ["zellij"], "gh": ["gh"], "ffmpeg": ["ffmpeg"],
+BREW = {"git": ["git"], "node": ["node"], "tmux": ["tmux"], "gh": ["gh"], "ffmpeg": ["ffmpeg"],
         "claude": ["--cask", "claude-code"], "codex": ["--cask", "codex"], "copilot": ["--cask", "copilot-cli"]}
 LINUX_PACKAGES = {"git": {"apt": "git", "dnf": "git", "pacman": "git"}, "ffmpeg": {"apt": "ffmpeg", "pacman": "ffmpeg"}}
 # The vendors' own install scripts, as their install docs give them; each installs into ~/.local/bin
@@ -36,14 +31,13 @@ LINUX_SCRIPTS = {"claude": "curl -fsSL https://claude.ai/install.sh | bash",
 MANUAL = {
     "git": "https://git-scm.com/downloads",
     "node": "https://nodejs.org/en/download (version 22 or newer)",
-    "zellij": "https://zellij.dev/documentation/installation.html (version 0.44 or newer)",
+    "tmux": "https://github.com/tmux/tmux/wiki/Installing (version 1.8 or newer)",
     "gh": "https://github.com/cli/cli#installation",
     "ffmpeg": "https://ffmpeg.org/download.html",
     "claude": "https://code.claude.com/docs/en/setup",
     "codex": "https://github.com/openai/codex#installation",
     "copilot": "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli",
 }
-ZELLIJ_RELEASE = "https://github.com/zellij-org/zellij/releases/latest/download/zellij-{arch}-unknown-linux-musl"
 
 
 def system() -> str:
@@ -87,9 +81,6 @@ def install_commands(tool: str, *, upgrade: bool = False) -> list[list[str]] | N
 
 def offer_install(io, tool: str, name: str, *, upgrade: bool = False) -> bool:
     """Show how `tool` would be installed and do it if the user agrees. True once it installed."""
-    if tool == "zellij" and system() == "linux":
-        # Distro packages are often older than 0.44 (§1), so use the official release binary.
-        return offer_zellij_binary(io)
     commands = install_commands(tool, upgrade=upgrade)
     if not commands:
         io.say(f"   Install {name} by hand: {MANUAL[tool]}")
@@ -152,66 +143,6 @@ def _registry_path() -> list[str]:
             continue
         entries += [winreg.ExpandEnvironmentStrings(part) for part in str(value).split(";") if part]
     return entries
-
-
-# zellij on Linux ------------------------------------------------------------------------
-def zellij_arch() -> str | None:
-    return {"x86_64": "x86_64", "amd64": "x86_64", "aarch64": "aarch64", "arm64": "aarch64"}.get(
-        platform.machine().lower())
-
-
-def offer_zellij_binary(io) -> bool:
-    arch = zellij_arch()
-    if not arch:
-        io.say(f"   No zellij release binary for {platform.machine()}; install it by hand: {MANUAL['zellij']}")
-        return False
-    url = ZELLIJ_RELEASE.format(arch=arch)
-    target = Path.home() / ".local" / "bin" / "zellij"
-    io.say(f"   AgentFlow can download the latest zellij release:\n     {url}.tar.gz\n"
-           f"   check it against {url}.sha256sum, and put it in {target}")
-    if not io.confirm("   Install zellij now?", False):
-        return False
-    try:
-        binary = extract_zellij(download(f"{url}.tar.gz"), download(f"{url}.sha256sum").decode())
-    except (OSError, ValueError, tarfile.TarError) as exc:
-        io.say(f"   [warn] could not install zellij: {exc}")
-        return False
-    older = resolve_executable("zellij")  # the one the user's PATH picks today, e.g. a distro's 0.43
-    target.parent.mkdir(parents=True, exist_ok=True)
-    temporary = target.with_name("zellij.download")
-    temporary.write_bytes(binary)
-    temporary.chmod(0o755)
-    os.replace(temporary, target)
-    io.say(f"   Installed {target}")
-    # First on PATH for the rest of setup, so the re-check sees this binary and not an older one.
-    entries = [e for e in os.environ.get("PATH", "").split(os.pathsep) if e and Path(e) != target.parent]
-    os.environ["PATH"] = os.pathsep.join([str(target.parent), *entries])
-    if older and Path(older).resolve() != target.resolve():
-        io.say(f"   [warn] {older} comes first on your PATH, so AgentFlow would still run that one. Remove it, "
-               f"or put {target.parent} first in your shell profile, or set zellij.command to {target}")
-    else:
-        io.say(f"   Make sure {target.parent} is on PATH in your shell profile "
-               f"(e.g. export PATH=\"$HOME/.local/bin:$PATH\" in ~/.bashrc)")
-    return True
-
-
-def download(url: str) -> bytes:
-    with urllib.request.urlopen(url, timeout=120) as response:
-        return response.read()
-
-
-def extract_zellij(archive: bytes, checksum_file: str) -> bytes:
-    """The zellij binary from a release tarball. Its .sha256sum is the hash of the binary itself
-    ("<hex>  target/<triple>/release/zellij"), not of the tarball."""
-    expected = checksum_file.split()[0].lower() if checksum_file.split() else ""
-    with tarfile.open(fileobj=_io.BytesIO(archive), mode="r:gz") as tar:
-        member = next((m for m in tar.getmembers() if m.isfile() and Path(m.name).name == "zellij"), None)
-        if member is None:
-            raise ValueError("the release archive has no zellij binary")
-        binary = tar.extractfile(member).read()
-    if hashlib.sha256(binary).hexdigest() != expected:
-        raise ValueError("the checksum does not match the download")
-    return binary
 
 
 # Python extras --------------------------------------------------------------------------

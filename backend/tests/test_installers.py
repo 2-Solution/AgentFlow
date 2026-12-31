@@ -1,9 +1,6 @@
-import hashlib
-import io
 import os
 import subprocess
 import sys
-import tarfile
 from pathlib import Path
 
 import pytest
@@ -44,7 +41,7 @@ def ran(monkeypatch):
 
 
 # which command, where -------------------------------------------------------------------
-@pytest.mark.parametrize("tool, package", [("git", "Git.Git"), ("zellij", "Zellij.Zellij"),
+@pytest.mark.parametrize("tool, package", [("git", "Git.Git"), ("tmux", "tmux"),
                                            ("codex", "OpenAI.Codex"), ("claude", "Anthropic.ClaudeCode")])
 def test_windows_uses_winget_with_the_exact_id(on, tool, package):
     on("windows", "winget")
@@ -53,8 +50,8 @@ def test_windows_uses_winget_with_the_exact_id(on, tool, package):
 
 def test_macos_uses_brew_formulas_and_casks(on):
     on("macos", "brew")
-    assert installers.install_commands("zellij") == [["brew", "install", "zellij"]]
-    assert installers.install_commands("zellij", upgrade=True) == [["brew", "upgrade", "zellij"]]
+    assert installers.install_commands("tmux") == [["brew", "install", "tmux"]]
+    assert installers.install_commands("tmux", upgrade=True) == [["brew", "upgrade", "tmux"]]
     assert installers.install_commands("claude") == [["brew", "install", "--cask", "claude-code"]]
     assert installers.install_commands("copilot") == [["brew", "install", "--cask", "copilot-cli"]]
 
@@ -134,54 +131,6 @@ def test_refresh_path_adds_local_bin_elsewhere_and_says_so(monkeypatch, tmp_path
     assert "shell profile" in prompts.output
 
 
-# zellij on Linux ------------------------------------------------------------------------
-def _release(binary=b"\x7fELF zellij", name="zellij"):
-    buffer = io.BytesIO()
-    with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
-        info = tarfile.TarInfo(name)
-        info.size = len(binary)
-        tar.addfile(info, io.BytesIO(binary))
-    checksum = f"{hashlib.sha256(binary).hexdigest()}  target/x86_64-unknown-linux-musl/release/zellij\n"
-    return buffer.getvalue(), checksum
-
-
-def test_zellij_binary_is_checked_against_its_own_hash():
-    archive, checksum = _release()
-    assert installers.extract_zellij(archive, checksum) == b"\x7fELF zellij"
-    with pytest.raises(ValueError, match="checksum"):
-        installers.extract_zellij(archive, "0" * 64 + "  zellij")
-    with pytest.raises(ValueError, match="no zellij binary"):
-        installers.extract_zellij(_release(name="README")[0], checksum)
-
-
-def test_zellij_binary_installs_into_local_bin(monkeypatch, tmp_path):
-    archive, checksum = _release()
-    monkeypatch.setattr(installers, "system", lambda: "linux")
-    monkeypatch.setattr(installers, "zellij_arch", lambda: "x86_64")
-    monkeypatch.setattr(installers.Path, "home", lambda: tmp_path)
-    fetched = []
-
-    def download(url):
-        fetched.append(url)
-        return archive if url.endswith(".tar.gz") else checksum.encode()
-    monkeypatch.setattr(installers, "download", download)
-    monkeypatch.setattr(installers, "refresh_path", lambda io: [])
-    assert installers.offer_install(Scripted("y"), "zellij", "Zellij") is True
-    target = tmp_path / ".local" / "bin" / "zellij"
-    assert target.read_bytes() == b"\x7fELF zellij"
-    assert fetched[0] == ("https://github.com/zellij-org/zellij/releases/latest/download/"
-                          "zellij-x86_64-unknown-linux-musl.tar.gz")
-    if os.name != "nt":
-        assert target.stat().st_mode & 0o777 == 0o755
-
-
-def test_declining_the_zellij_download_fetches_nothing(monkeypatch):
-    monkeypatch.setattr(installers, "system", lambda: "linux")
-    monkeypatch.setattr(installers, "zellij_arch", lambda: "aarch64")
-    monkeypatch.setattr(installers, "download", lambda url: pytest.fail("downloaded without consent"))
-    assert installers.offer_install(Scripted(""), "zellij", "Zellij") is False
-
-
 # Python extras --------------------------------------------------------------------------
 def test_extras_install_with_uv_because_uv_venvs_have_no_pip(monkeypatch):
     monkeypatch.setattr(installers, "resolve_executable", lambda command: "/bin/uv" if command == "uv" else None)
@@ -216,8 +165,8 @@ async def test_wizard_offers_to_install_a_missing_tool_once_then_rechecks(monkey
 
 
 @pytest.mark.asyncio
-async def test_too_old_zellij_is_offered_as_an_upgrade(monkeypatch):
-    checks = [doctor.Check("Zellij", "fail", "zellij 0.43.0 is too old; needs 0.44 or newer"),
+async def test_too_old_tmux_is_offered_as_an_upgrade(monkeypatch):
+    checks = [doctor.Check("tmux", "fail", "tmux 1.7 is too old; needs tmux 1.8 or newer"),
               doctor.Check("UI", "ok", "built")]
 
     async def tools(_config):
@@ -227,22 +176,6 @@ async def test_too_old_zellij_is_offered_as_an_upgrade(monkeypatch):
     monkeypatch.setattr(installers, "offer_install", lambda io, tool, name, upgrade=False: offered.append(upgrade) or False)
     await setup_wizard.prerequisites(Scripted("skip"), Config().model_dump(by_alias=True))
     assert offered == [True]  # and not offered again after the user declined
-
-
-def test_an_older_zellij_first_on_path_is_called_out(monkeypatch, tmp_path):
-    archive, checksum = _release()
-    monkeypatch.setattr(installers, "system", lambda: "linux")
-    monkeypatch.setattr(installers, "zellij_arch", lambda: "x86_64")
-    monkeypatch.setattr(installers.Path, "home", lambda: tmp_path)
-    monkeypatch.setattr(installers, "download", lambda url: archive if url.endswith(".tar.gz") else checksum.encode())
-    monkeypatch.setattr(installers, "resolve_executable", lambda command: "/usr/bin/zellij")
-    monkeypatch.setenv("PATH", os.pathsep.join(["/usr/bin", str(tmp_path / ".local" / "bin")]))
-    prompts = Scripted("y")
-    assert installers.offer_install(prompts, "zellij", "Zellij") is True
-    assert "/usr/bin/zellij comes first on your PATH" in prompts.output
-    # This setup run now finds the new binary first, and only once.
-    entries = os.environ["PATH"].split(os.pathsep)
-    assert entries[0] == str(tmp_path / ".local" / "bin") and entries.count(entries[0]) == 1
 
 
 def test_codex_on_linux_is_manual(on):

@@ -152,7 +152,7 @@ const roleLabels: Record<string, string> = {
           <dt>Runs in</dt><dd>Built-in terminals (no install needed)</dd>
           <dt>Size</dt><dd class="mono">{{ store.config.zellij.headlessCols }}×{{ store.config.zellij.headlessRows }}</dd>
           <template v-if="isDesktop">
-            <dt>Zellij</dt><dd>Set <span class="mono">zellij.useInDesktop</span> in config.json to run agents in Zellij instead (restart needed)</dd>
+            <dt>tmux</dt><dd>Set <span class="mono">zellij.useInDesktop</span> in config.json to run agents in the desktop app's terminals instead (restart needed)</dd>
           </template>
         </dl>
         <dl v-else class="kv">

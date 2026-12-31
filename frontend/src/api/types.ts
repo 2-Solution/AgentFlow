@@ -526,8 +526,8 @@ export interface SystemConfig {
   python: string
   system: {
     git: { available: boolean; version: string | null }
-    /** Where agents run: terminals built into the app, or zellij (which must be installed). */
-    terminal: { backend: 'embedded' | 'zellij'; available: boolean; version: string | null }
+    /** Where agents run: terminals built into the app, or tmux (which must be installed). */
+    terminal: { backend: 'embedded' | 'tmux'; available: boolean; version: string | null }
     zellij: { available: boolean; version: string | null; command: string }
   }
   zellij: Record<string, unknown>

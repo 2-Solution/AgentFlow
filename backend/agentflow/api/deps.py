@@ -14,7 +14,7 @@ from ..database.database import Database
 from ..harnesses.registry import HarnessRegistry
 from ..services.events import Broadcaster
 from ..services.git_workspace import GitService
-from ..services.zellij import ZellijService
+from ..services.terminals import ZellijService
 from ..workflow.engine import WorkflowEngine, WorkflowError
 
 

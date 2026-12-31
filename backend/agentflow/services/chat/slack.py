@@ -826,7 +826,7 @@ class SlackAdapter(ChatAdapter):
 
         @self._app.action(ANSWER_CONTROL)
         async def _answer_control(ack, body, action, client):
-            await ack()  # before anything slow: delivering an answer runs several zellij calls
+            await ack()  # before anything slow: delivering an answer runs several terminal calls
             reference = parse_reference(action.get("value", ""))
             if reference is None:
                 return

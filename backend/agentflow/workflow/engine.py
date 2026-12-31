@@ -56,7 +56,7 @@ from ..services.jira_client import (
 from ..services.process import ProcessError, SAFE_ENV_NAMES, spawn_detached
 from ..services.worktree_processes import WorktreeHolder, find_holders, stop_processes_in
 from ..services.workspace import TaskWorkspace
-from ..services.zellij import EXITED as ZELLIJ_EXITED, ZellijError, ZellijService
+from ..services.terminals import EXITED as ZELLIJ_EXITED, ZellijError, ZellijService
 from ..api.security import digest
 from . import default_workflow as wf
 from .models import is_local_task
@@ -544,12 +544,12 @@ class WorkflowEngine:
                         cwd = self._harness_cwd(task)
                         for name in ("Tests", "Shell"):
                             await self.zellij.new_tab(zellij_session, name, cwd)
-                        self._log(session, task, f"Zellij session created: {zellij_session}")
+                        self._log(session, task, f"tmux session created: {zellij_session}")
                     else:
-                        self._log(session, task, f"Zellij session already existed: {zellij_session}", level="warning")
+                        self._log(session, task, f"tmux session already existed: {zellij_session}", level="warning")
                 except (ZellijError, ProcessError, OSError) as exc:
                     # Task creation still succeeds; the session is retried on the first agent launch.
-                    self._log(session, task, f"Zellij session could not be created yet: {exc}", level="error")
+                    self._log(session, task, f"tmux session could not be created yet: {exc}", level="error")
         return await self._publish(jira_key)
 
     # ------------------------------------------------------------------------------
@@ -1218,7 +1218,7 @@ class WorkflowEngine:
                     await self.zellij.kill_session(task.zellij_session_name)
                 except (ZellijError, ProcessError, OSError) as exc:
                     raise self._cleanup_failed(
-                        session, task, WorkflowError(f"Could not close the task's Zellij session: {exc}", 409),
+                        session, task, WorkflowError(f"Could not close the task's tmux session: {exc}", 409),
                         "closing the terminal session", force) from exc
                 # A just-killed Windows process can hold its old cwd's directory handle open
                 # a little longer than `kill_session` waited to confirm the session gone, so
@@ -1344,7 +1344,7 @@ class WorkflowEngine:
                 # a live pane wins over DB status, which can be stale by the time a task is Merged.
                 agents = session.scalars(select(AgentSession).where(AgentSession.task_id == task.id)).all()
                 open_panes: list[str] = []
-                # Cleanup kills the task's whole Zellij session (D2), not just tracked agent
+                # Cleanup kills the task's whole tmux session (D2), not just tracked agent
                 # tabs - e.g. the "Tests"/"Shell" convenience tabs created alongside the task
                 # also have their cwd inside the worktree. Report the session-wide close and
                 # any such other tabs so the confirm dialog can say so, not just the agent panes.
@@ -1485,7 +1485,7 @@ class WorkflowEngine:
                 # lock it on Windows; the session belongs to the task either way.
                 await self.zellij.kill_session(zellij_session)
             except (ZellijError, ProcessError, OSError) as exc:
-                raise WorkflowError(f"Could not close the task's Zellij session: {exc}", 409) from exc
+                raise WorkflowError(f"Could not close the task's tmux session: {exc}", 409) from exc
             for agent_id in agent_ids:
                 self.screen_tracker.cancel_nowait(agent_id)
 
@@ -1808,7 +1808,7 @@ class WorkflowEngine:
     async def _stop_worktree_processes(self, session: Session, task: Task) -> None:
         """Kill whatever still works inside the worktree after the branch passed cleanup's checks
         but the directory couldn't be deleted: e.g. a shell or agent the human started there in
-        their own terminal or zellij session, which Windows won't let a directory be deleted
+        their own terminal or tmux session, which Windows won't let a directory be deleted
         out from under. Committed at once, since the kills can't be undone even if cleanup
         then fails for another reason."""
         try:
@@ -1836,7 +1836,7 @@ class WorkflowEngine:
 
     async def _reconcile_agent_pane_status(self, session: Session, task: Task) -> None:
         """`_stop_sessions` only acts on agents whose DB status is "running", but a task
-        reaching Merged can carry rows that drifted from Zellij reality (e.g. a crash
+        reaching Merged can carry rows that drifted from tmux reality (e.g. a crash
         recovery that never confirmed exit). Align status to any pane we can positively
         identify by pane id before delegating, so cleanup neither force-removes a
         worktree out from under a still-live process nor blocks on a genuinely-dead one."""
@@ -1897,7 +1897,7 @@ class WorkflowEngine:
         try:
             state = await self.zellij.session_state(zellij_session)
             if state is None:
-                raise WorkflowError("This task's Zellij session is not running; start an agent first", 409)
+                raise WorkflowError("This task's tmux session is not running; start an agent first", 409)
             if state == ZELLIJ_EXITED:
                 tab_name = None  # attaching resurrects it; until then its tabs can't be focused
             await self.zellij.open_window(zellij_session, tab_name)
@@ -2032,7 +2032,7 @@ class WorkflowEngine:
 
                     try:
                         if not await self.zellij.session_exists(task.zellij_session_name):
-                            raise WorkflowError("The Zellij session for this agent is unavailable", 409)
+                            raise WorkflowError("The tmux session for this agent is unavailable", 409)
                         pane = await self.zellij.pane_state(task.zellij_session_name, agent_session.zellij_pane_id)
                         if pane is None or pane.exited:
                             raise WorkflowError("The waiting agent pane is no longer active", 409)
@@ -2092,7 +2092,7 @@ class WorkflowEngine:
         try:
             await self.zellij.require_subscribe_support()
             if not await self.zellij.session_exists(zellij_session):
-                raise WorkflowError("The Zellij session for this agent is unavailable", 409)
+                raise WorkflowError("The tmux session for this agent is unavailable", 409)
             pane = await self.zellij.pane_state(zellij_session, pane_id)
             if pane is None or pane.exited:
                 raise WorkflowError("The active agent pane is no longer available", 409)
@@ -3198,7 +3198,7 @@ class WorkflowEngine:
             self._finish_run(run, NodeState.FAILED, str(exc))
             self._set_state(session, task, node, NodeState.FAILED, "Agent launch failed", error=str(exc))
             session.commit()
-            raise WorkflowError(f"Could not open zellij tab: {exc}", 409) from exc
+            raise WorkflowError(f"Could not open tmux tab: {exc}", 409) from exc
         new_session.zellij_tab_id = tab_id
         new_session.zellij_pane_id = pane_id
         if jira_generation is not None:

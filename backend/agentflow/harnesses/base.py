@@ -1,7 +1,7 @@
 """Harness adapter contract.
 
 Workflow logic never touches CLI syntax; it asks an adapter to build a launch and to
-deliver prompts. Interactive processes live inside zellij tabs so the human can steer them.
+deliver prompts. Interactive processes live inside tmux tabs so the human can steer them.
 """
 
 from __future__ import annotations

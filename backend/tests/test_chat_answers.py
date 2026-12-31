@@ -10,7 +10,7 @@ from agentflow.database.models import WorkflowEvent
 from agentflow.services.chat import slack as slack_format
 from agentflow.services.chat.base import AnswerPrompt, AnswerRequest
 from agentflow.services.chat.service import ChatService
-from agentflow.services.zellij import ZellijError
+from agentflow.services.terminals import ZellijError
 from agentflow.workflow import default_workflow as wf
 from test_chat import OPERATOR, FakeAdapter, ask, eventually, quiet, set_node, settings, started
 from test_workflow_safety import engine  # noqa: F401 - fixture

@@ -16,7 +16,7 @@ const system = computed(() => config.config?.system)
     <template v-else>
       <ul class="check-list">
         <li :class="system?.git.available ? 'ok' : 'bad'">Git <span class="muted small">{{ system?.git.version ?? 'not found' }}</span></li>
-        <li :class="system?.terminal.available ? 'ok' : 'bad'">Terminal <span class="muted small">{{ system?.terminal.version ?? 'zellij not found — required to run agents' }}</span></li>
+        <li :class="system?.terminal.available ? 'ok' : 'bad'">Terminal <span class="muted small">{{ system?.terminal.version ?? 'tmux not found — required to run agents' }}</span></li>
       </ul>
       <h4 style="margin-top: 0.9rem">Harnesses</h4>
       <ul class="check-list">

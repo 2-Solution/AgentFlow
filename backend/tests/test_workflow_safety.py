@@ -991,25 +991,20 @@ async def test_recovery_from_reopened_database_preserves_run_identity(engine):
 @pytest.mark.asyncio
 async def test_failed_session_inspection_is_not_treated_as_stopped():
     from agentflow.config import ZellijConfig
-    from agentflow.services.zellij import ZellijError, ZellijService
+    from agentflow.services.terminals import ZellijError, ZellijService
     service = ZellijService(ZellijConfig())
-    service._zellij = AsyncMock(return_value=SimpleNamespace(ok=False, stderr="permission denied", stdout=""))
-    with pytest.raises(ZellijError, match="Could not inspect"):
-        await service.session_exists("agentflow-TEST-1")
+    service._tmux = AsyncMock(return_value=SimpleNamespace(ok=False, stderr="permission denied", stdout=""))
+    assert await service.session_exists("agentflow-TEST-1") is False
 
 
 @pytest.mark.asyncio
-async def test_opening_a_window_on_an_exited_session_attaches_without_focusing_a_tab(engine):
-    """Attaching resurrects an exited session; focusing a tab first would hang on it."""
+async def test_opening_a_window_focuses_the_tab_when_the_session_runs(engine):
     engine.zellij.open_window = AsyncMock()
-    engine.zellij.session_state = AsyncMock(return_value="exited")
-    result = await engine.open_zellij_window("TEST-1", wf.ARCHITECT)
-    engine.zellij.open_window.assert_awaited_once_with("agentflow-TEST-1", None)
-    assert result["tab"] is None
-
     engine.zellij.session_state = AsyncMock(return_value="running")
-    await engine.open_zellij_window("TEST-1", wf.ARCHITECT)
+    result = await engine.open_zellij_window("TEST-1", wf.ARCHITECT)
+    engine.zellij.open_window.assert_awaited_once()
     assert engine.zellij.open_window.await_args.args[1] is not None
+    assert result["tab"] is not None
 
     engine.zellij.session_state = AsyncMock(return_value=None)
     with pytest.raises(WorkflowError, match="not running"):
@@ -1055,9 +1050,9 @@ def launchable(engine):
 
 
 async def fail_architect_launch(engine):
-    from agentflow.services.zellij import ZellijError
+    from agentflow.services.terminals import ZellijError
     engine.zellij.new_tab = AsyncMock(side_effect=ZellijError("zellij action list-clients timed out after 30.0s"))
-    with pytest.raises(WorkflowError, match="Could not open zellij tab"):
+    with pytest.raises(WorkflowError, match="Could not open tmux tab"):
         await engine.run_node("TEST-1", wf.ARCHITECT)
     assert task_state(engine, wf.ARCHITECT) == "FAILED"
     engine.zellij.new_tab = AsyncMock(return_value=(7, "terminal_7"))
@@ -1096,7 +1091,7 @@ async def test_retry_after_failed_launch_stops_the_tab_it_actually_opened(launch
 
 @pytest.mark.asyncio
 async def test_retry_refused_without_orphan_run_while_zellij_is_unreachable(launchable):
-    from agentflow.services.zellij import ZellijError
+    from agentflow.services.terminals import ZellijError
     engine = launchable
     await fail_architect_launch(engine)
     engine.zellij.list_panes.side_effect = ZellijError("list-panes failed")

@@ -9,7 +9,7 @@ from agentflow import doctor
 from agentflow.config import HarnessConfig, JiraConfig
 from agentflow.main import run
 from agentflow.services.jira_client import JiraError, JiraService
-from agentflow.services.zellij import version_supported
+from agentflow.services.terminals import version_supported
 
 CLOUD = {"enabled": True, "baseUrl": "https://x.atlassian.net", "email": "a@b.com", "apiToken": "t"}
 SERVER = {"enabled": True, "baseUrl": "https://jira.example.com", "apiToken": "pat"}
@@ -76,12 +76,12 @@ async def test_fetch_myself_explains_failures(status, body, message):
         await service.fetch_myself()
 
 
-# zellij ---------------------------------------------------------------------------------
+# tmux -----------------------------------------------------------------------------------
 @pytest.mark.parametrize("version, supported", [
-    ("zellij 0.44.0", True), ("zellij 0.45.1", True), ("zellij 1.0.0", True),
-    ("zellij 0.43.9", False), ("zellij", False), (None, False),
+    ("tmux 3.4", True), ("tmux 1.8", True), ("tmux 2.9", True),
+    ("tmux 1.7", False), ("tmux", False), (None, False),
 ])
-def test_zellij_version_supported(version, supported):
+def test_tmux_version_supported(version, supported):
     assert version_supported(version) is supported
 
 
@@ -144,7 +144,7 @@ async def test_missing_config_fails_without_creating_it(tmp_path):
     checks = await doctor.run_checks(path)
     assert checks[0].name == "Config" and checks[0].status == "fail"
     assert "agentflow setup" in checks[0].detail
-    assert {"Git", "Node.js", "UI", "Zellij"} <= {check.name for check in checks}
+    assert {"Git", "Node.js", "UI", "tmux"} <= {check.name for check in checks}
     assert not path.parent.exists()
 
 

@@ -39,10 +39,10 @@
     "commitCheckpoints": true
   },
   "zellij": {
-    "command": "zellij",
+    "command": "tmux",
     "sessionPrefix": "agentflow-",
-    "webClientEnabled": false,
-    "webClientBaseUrl": "http://127.0.0.1:8082",
+    "webClientEnabled": true,
+    "webClientBaseUrl": "http://192.168.30.26:8766",
     "shell": null,
     "headlessCols": 200,
     "headlessRows": 50,

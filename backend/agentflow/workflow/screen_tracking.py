@@ -15,7 +15,7 @@ from typing import Awaitable, Callable
 from ..database.database import Database
 from ..database.models import AgentSession, utcnow
 from ..harnesses.base import HarnessAdapter
-from ..services.zellij import ZellijService
+from ..services.terminals import ZellijService
 
 log = logging.getLogger(__name__)
 

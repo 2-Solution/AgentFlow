@@ -1,6 +1,6 @@
 """flowctl — the structured channel between agents and AgentFlow.
 
-Agents run this inside their zellij tab. Task, role and run id come from environment
+Agents run this inside their tmux tab. Task, role and run id come from environment
 variables written by the launcher script (AGENTFLOW_TASK, AGENTFLOW_AGENT, AGENTFLOW_RUN, AGENTFLOW_API),
 so the usual invocations are simply:
 

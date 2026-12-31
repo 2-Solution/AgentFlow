@@ -498,7 +498,7 @@ async def test_real_git_workers_dependencies_and_integration(parallel_engine, tm
 
 @pytest.mark.asyncio
 async def test_launch_failure_is_durable_and_recovery_finds_guid_tab(parallel_engine):
-    from agentflow.services.zellij import ZellijError
+    from agentflow.services.terminals import ZellijError
 
     engine = parallel_engine
     engine.zellij.new_tab.side_effect = ZellijError("Interrupted while recording pane")

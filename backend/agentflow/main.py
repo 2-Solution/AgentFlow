@@ -42,7 +42,7 @@ from .harnesses.registry import HarnessRegistry
 from .services.chat import start_chat
 from .services.events import Broadcaster
 from .services.git_workspace import GitService
-from .services.zellij import ZellijService
+from .services.terminals import ZellijService
 from .workflow.engine import WorkflowEngine
 from .workflow.pr_sync import PrSync
 
@@ -53,23 +53,24 @@ async def build_state(config: Config, config_file: Path, broadcaster: Broadcaste
     db = existing_db or Database(config.database_file)
     db.create_all()
     git = GitService()
-    zellij = ZellijService(config.zellij)
+    # Terminal backend: tmux (config attribute keeps the historical name; #1000).
+    terminals = ZellijService(config.zellij)
     harnesses = HarnessRegistry(config)
     await harnesses.detect_all()
-    zellij_status = {"available": zellij.executable() is not None, "version": await zellij.version(), "command": config.zellij.command}
+    terminal_status = {"available": terminals.executable() is not None, "version": await terminals.version(), "command": config.zellij.command}
     system = {
         "git": {"available": git.executable() is not None, "version": await git.version()},
-        # Where agents run; always zellij here (the Rust backend can also embed terminals).
-        "terminal": {"backend": "zellij", "available": zellij_status["available"], "version": zellij_status["version"]},
-        "zellij": zellij_status,
+        # Where agents run; always tmux here (the Rust backend can also embed terminals).
+        "terminal": {"backend": "tmux", "available": terminal_status["available"], "version": terminal_status["version"]},
+        "zellij": terminal_status,
     }
     host = f"[{config.server.host}]" if ":" in config.server.host else config.server.host
     api_base = f"http://{host}:{config.server.port}"
-    engine = WorkflowEngine(config, db, git, zellij, harnesses, broadcaster, api_base)
+    engine = WorkflowEngine(config, db, git, terminals, harnesses, broadcaster, api_base)
     for key, caps in harnesses.capabilities.items():
         log.info("harness %-10s %s", key, "available" if caps.available else f"unavailable ({caps.message})")
-    log.info("git: %s | zellij: %s", system["git"]["version"], system["zellij"]["version"] or "unavailable")
-    return AppState(config, config_file, db, git, zellij, harnesses, broadcaster, engine, system)
+    log.info("git: %s | terminal: %s", system["git"]["version"], system["zellij"]["version"] or "unavailable")
+    return AppState(config, config_file, db, git, terminals, harnesses, broadcaster, engine, system)
 
 
 def create_app(config: Config | None = None, config_file: Path | None = None) -> FastAPI:

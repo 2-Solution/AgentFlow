@@ -71,7 +71,7 @@ ACTION_SETTINGS = {"run": ("run", "Starting stages"), "changes": ("requestChange
                    "approve": ("approveRequirements", "Approving requirements"),
                    "cancel": ("cancel", "Cancelling tasks"), "pr": ("markPr", "Marking pull requests")}
 # Engine refusals for actions that may be posted as they are: fixed text about the task's state.
-# Anything else (git, zellij or Jira output) is reported generically; details stay in the log.
+# Anything else (git, tmux or Jira output) is reported generically; details stay in the log.
 POSTABLE_ACTION_ERRORS = ("Task already reached", "Task must have a PR created", "Task must be Ready for PR",
                           "PR URL must", "Feedback", "Requirements gate is not waiting", "Maximum requirement revisions",
                           "Task no longer accepts", "Task is not marked", "Requirements changed since",
@@ -107,7 +107,7 @@ POSTABLE_LAUNCH_REASONS = {
     "API launch needs approval: review the selected harness and model, and enter a reason",
 }
 
-# Engine refusals that may be shown in chat as they are. Anything else (e.g. a zellij failure,
+# Engine refusals that may be shown in chat as they are. Anything else (e.g. a tmux failure,
 # whose message carries command output) is reported generically; details stay in the log.
 POSTABLE_ANSWER_ERRORS = {
     "This question has already been answered",
@@ -115,7 +115,7 @@ POSTABLE_ANSWER_ERRORS = {
     "Question is not attached to an active agent run",
     "The waiting agent pane is unavailable",
     "The waiting agent pane is no longer active",
-    "The Zellij session for this agent is unavailable",
+    "The tmux session for this agent is unavailable",
     "Answer must be a single line",
     "Answer cannot be empty",
     f"Answer must be at most {MAX_ANSWER_LENGTH} characters",

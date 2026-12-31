@@ -104,7 +104,7 @@ def no_real_tools(monkeypatch, tmp_path):
     """Tool and harness detection is doctor's job and tested there; here everything is present, and
     each harness's MCP config lives under tmp_path (already holding the Atlassian server)."""
     async def tools(_config):
-        return [doctor.Check(name, "ok", "present") for name in ("Git", "Node.js", "UI", "Zellij")]
+        return [doctor.Check(name, "ok", "present") for name in ("Git", "Node.js", "UI", "tmux")]
 
     async def detected(_key, _entry):
         return True, "1.0"

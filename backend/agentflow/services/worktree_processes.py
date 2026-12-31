@@ -1,7 +1,7 @@
 """Find and stop processes whose working directory is inside a worktree (Windows).
 
 Windows refuses to delete a directory that any process has as its working directory, so a
-shell or agent the human started inside a task's worktree (in their own terminal or zellij
+shell or agent the human started inside a task's worktree (in their own terminal or tmux
 session, which AgentFlow doesn't track) blocks cleanup. Nothing exposes another process's
 working directory, so this reads it from the process's PEB, as Process Explorer does.
 POSIX systems delete such directories without complaint, so there this finds nothing.
