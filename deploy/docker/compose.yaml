@@ -12,6 +12,9 @@ services:
     restart: unless-stopped
     ports:
       - "8765:8765"
+      # the Zellij web client (interactive agent terminals in the browser) — the server binds
+      # loopback only (no TLS), so it is published through a socat forward, not directly
+      - "8766:8766"
     environment:
       AGENTFLOW_HOME: /data
       # the backend normally refuses to bind beyond loopback; the container needs eth0 so the
@@ -20,9 +23,21 @@ services:
       # coding-CLI credentials for the agent tabs, passed through from the host .env (never baked in)
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       GH_TOKEN: ${GH_TOKEN:-}
+      # Claude Code runs on the platform's model manager instead of Anthropic directly: the
+      # container reaches it over aipc_internal (same network as aipc-model-manager), with a
+      # model-manager app key in ANTHROPIC_AUTH_TOKEN (the claude-terminal app does the same)
+      ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-http://aipc-model-manager:8010}
+      ANTHROPIC_AUTH_TOKEN: ${ANTHROPIC_AUTH_TOKEN:-}
       HOME: /data/home
     volumes:
       - agentflow-data:/data
+      # the repositories AgentFlow orchestrates, from the host (machine-specific, not in the repo)
+      - ${AGENTFLOW_REPOS_DIR:-/home/np/github}:/repos
+    # the container runs as root, the mounts belong to the host user: git refuses to operate on
+    # them unless they are listed as safe directories (wildcard covers every current and future repo)
+    # the socat loop: plain socat would be re-exec'd by exec()'s (one child per connection) and
+    # fork never binds, so a supervisor keeps exactly one listener alive on port 8766
+    command: ["sh", "-c", "git config --global --add safe.directory '*' && (zellij web --port 8082 >/tmp/zellij-web.log 2>&1 &) && (while true; do socat TCP-LISTEN:8766,reuseaddr,fork TCP:127.0.0.1:8082 >>/tmp/socat.log 2>&1; sleep 1; done &) && exec python -m agentflow.main --host 0.0.0.0 --port 8765"]
     networks: [aipc_internal]
   # one-shot: puts the default config into the data volume (the service checks it on start)
   agentflow-seed:

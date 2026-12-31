@@ -248,6 +248,12 @@ const terminalWindowError = ref<string | null>(null);
 const openTerminalWindow = async (): Promise<void> => {
     terminalWindowError.value = null;
     try {
+        // With the Zellij web client enabled the backend answers with its URL; otherwise the
+        // platform-specific window opening (a real terminal window on Windows) runs.
+        if (task.value?.zellij.webUrl) {
+            window.open(task.value.zellij.webUrl, '_blank', 'noopener');
+            return;
+        }
         await store.openZellijWindow(props.jiraKey, terminalRole.value);
     } catch (cause) {
         terminalWindowError.value = (cause as Error).message;
@@ -604,7 +610,9 @@ watch(() => route.query.node, (key) => {
                   class="sm"
                   :disabled="!terminalRole"
                   v-if="task.zellij.attachCommand"
-                  title="Open this agent's tab in an interactive terminal window"
+                  :title="task.zellij.webUrl
+                    ? 'Open this agent in the Zellij web client'
+                    : 'Open this agent'"
                   @click="openTerminalWindow"
                 >Open window</button>
                 <button class="sm" @click="terminalOpen = false">Close</button>

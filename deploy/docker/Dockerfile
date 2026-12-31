@@ -18,7 +18,7 @@ ENV DEBIAN_FRONTEND=noninteractive PYTHONUNBUFFERED=1
 # intermittently, same pattern as the other stack Dockerfiles).
 RUN for i in 1 2 3; do \
         apt-get update -o Acquire::Retries=5 && \
-        apt-get install -y --no-install-recommends git curl ca-certificates unzip less nodejs npm && \
+        apt-get install -y --no-install-recommends git curl ca-certificates unzip less nodejs npm socat && \
         rm -rf /var/lib/apt/lists/* && exit 0; \
         echo "apt-get attempt $i failed, retrying"; sleep $((i*15)); \
     done; exit 1
@@ -47,6 +47,10 @@ RUN for i in 1 2 3; do \
         npm install -g @anthropic-ai/claude-code && claude --version && exit 0; \
         echo "claude install attempt $i failed, retrying"; sleep $((i*15)); \
     done; echo "WARNING: claude CLI install failed"; exit 1
+
+# pre-answer Claude Code's first-run theme dialog so an unattended agent launch never stalls on
+# it (an interactive terminal picks the theme; a headless zellij pane cannot answer)
+RUN mkdir -p /root/.claude && printf '{\n  "theme": "dark"\n}\n' > /root/.claude/settings.json
 
 # the backend looks for frontend/dist beside its package; site-packages has no frontend folder,
 # so run from the source checkout (python -m agentflow.main) instead of the installed copy
