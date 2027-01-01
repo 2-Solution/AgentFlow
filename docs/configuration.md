@@ -80,8 +80,9 @@ Model names are never hard-coded: `model: null` means "the harness' own default"
 
 ### Headless mode
 
-A task can run its agents without a terminal (`executionMode: "headless"` on creation, or the
-**Run: Terminal / Headless** selector on the task page). The harness CLI runs as a supervised
+Headless is the standard: new tasks run their agents without a terminal unless they are switched
+to **Terminal** (`executionMode: "terminal"` on creation, or the **Run: Terminal / Headless**
+selector on the task page). The harness CLI runs as a supervised
 subprocess: its prompt and question answers go over stdin, its output is parsed line by line and
 shown in the task log, and its exit is reported through the same completion hook as a terminal run.
 Only harnesses with a headless adapter work: Claude (`claude -p --output-format stream-json`) and

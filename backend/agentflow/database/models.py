@@ -173,9 +173,9 @@ class Task(Base):
     # "ask" waits for a human reply, "pause" parks the workflow after a question until a human
     # decides. Legacy boolean column: 0 maps to "ask", 1 to "auto".
     auto_answer: Mapped[str] = mapped_column(String(16), default="ask", server_default="ask")
-    # How the task's agents run: "terminal" (the default, interactive in zellij tabs) or
-    # "headless" (the harness CLI runs as a supervised subprocess without a terminal).
-    execution_mode: Mapped[str] = mapped_column(String(16), default="terminal", server_default="terminal")
+    # How the task's agents run: "headless" (the default, the harness CLI runs as a supervised
+    # subprocess without a terminal) or "terminal" (interactive in zellij tabs).
+    execution_mode: Mapped[str] = mapped_column(String(16), default="headless", server_default="headless")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 

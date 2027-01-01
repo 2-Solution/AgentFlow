@@ -12,9 +12,11 @@ from sqlalchemy import inspect, select
 
 from agentflow.database.models import AgentSession, NodeRun, Task
 from agentflow.harnesses.claude import ClaudeAdapter
+from agentflow.services.git_workspace import CreatedWorktree
 from agentflow.services.headless import HeadlessSupervisor
 from agentflow.workflow import default_workflow as wf
 from agentflow.workflow.engine import WorkflowError
+from agentflow.workflow.models import CreateTaskRequest
 from agentflow.workflow.states import NodeState
 
 from test_chat import eventually  # noqa: F401 - fixture
@@ -29,8 +31,21 @@ def adapter():
     return ClaudeAdapter("claude", HarnessConfig(type="claude", command="claude", display_name="Claude Code"))
 
 
-def test_the_execution_mode_defaults_to_terminal_and_ships_in_the_summary(engine):
-    assert engine.snapshot("TEST-1")["executionMode"] == "terminal"
+@pytest.mark.asyncio
+async def test_a_new_task_defaults_to_headless_and_ships_in_the_summary(engine, tmp_path, monkeypatch):
+    """Headless is the standard: a task created without an executionMode runs its agents
+    without a terminal. The shared fixture's task is pinned to terminal (it models a task
+    created before the default changed), so this creates one through the engine."""
+    engine.git.inspect_repository = AsyncMock(
+        return_value=SimpleNamespace(root=str(tmp_path), path=str(tmp_path)))
+    engine.git.create_worktree = AsyncMock(
+        return_value=CreatedWorktree(branch="agent/DEF-1"))
+    engine.zellij.ensure_session = AsyncMock(return_value=False)
+    monkeypatch.setattr("agentflow.workflow.engine.build_jira_service", lambda _config: None)
+    snapshot = await engine.create_task(CreateTaskRequest(
+        jiraKey="DEF-1", repositoryPath=str(tmp_path), baseBranch="main"))
+    assert snapshot["executionMode"] == "headless"
+    assert len(engine.headless) == 0  # creating a headless task must not start any agent yet
 
 
 def test_an_existing_database_gains_the_columns(engine):
@@ -96,6 +111,54 @@ async def test_an_answer_to_a_headless_agent_goes_to_its_stdin_not_a_pane(engine
     assert received == [adapter().headless_answer_line("Gradual")]
     engine.zellij.write_line.assert_not_awaited()
     assert task_state(engine, wf.IMPLEMENTER) == NodeState.RUNNING
+
+
+@pytest.mark.asyncio
+async def test_a_headless_task_question_is_shown_in_the_ui_until_it_is_answered(engine):
+    """Questions always surface in the UI, no matter how the agent runs. A question from a
+    headless agent is actionable in the snapshot, and after the answer it stays in the
+    snapshot (answered) instead of disappearing from the record."""
+    run_id = add_run(engine, wf.IMPLEMENTER)
+    with engine.db.session() as session:
+        task = engine._load_task(session, "TEST-1")
+        task.execution_mode = "headless"
+        agent = AgentSession(task_id=task.id, role="implementer", harness="claude",
+                             zellij_tab_name="Implementer", current_run_id=run_id, headless_pid=4242)
+        session.add(agent)
+    question = await ask(engine, run_id, {"message": "Which rollout?", "choices": ["Gradual", "All at once"]})
+    assert question["actionable"] is True
+    assert question["answered"] is False
+    open_questions = [q for q in engine.snapshot("TEST-1")["questions"] if q["actionable"]]
+    assert [q["uid"] for q in open_questions] == [question["uid"]]
+
+    engine.harnesses.get = lambda key: adapter()
+    engine.headless.get = lambda sid: SimpleNamespace(exited=False, session_id=sid)
+    engine.headless.send = AsyncMock()
+    await engine.answer_question("TEST-1", question["uid"], path=[0])
+
+    snapshot = engine.snapshot("TEST-1")
+    answered = [q for q in snapshot["questions"] if q["uid"] == question["uid"]]
+    assert answered[0]["answered"] is True
+    assert answered[0]["actionable"] is False
+
+
+@pytest.mark.asyncio
+async def test_a_terminal_task_question_is_shown_in_the_ui_until_it_is_answered(engine):
+    """The same display guarantee for terminal-mode tasks: actionable in the snapshot,
+    answered questions stay in the record."""
+    run_id = add_run(engine, wf.IMPLEMENTER)  # fixture task is execution_mode="terminal"
+    add_session(engine, run_id)
+    engine.zellij.pane_state.return_value = SimpleNamespace(exited=False)
+    question = await ask(engine, run_id, {"message": "Which database?", "choices": ["Postgres", "SQLite"]})
+    assert question["actionable"] is True
+    assert [q["uid"] for q in engine.snapshot("TEST-1")["questions"] if q["actionable"]] == [question["uid"]]
+
+    engine.harnesses.get = lambda key: adapter()
+    await engine.answer_question("TEST-1", question["uid"], path=[0])
+
+    answered = [q for q in engine.snapshot("TEST-1")["questions"] if q["uid"] == question["uid"]]
+    assert answered[0]["answered"] is True
+    assert answered[0]["actionable"] is False
 
 
 @pytest.mark.asyncio

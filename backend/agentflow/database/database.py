@@ -56,7 +56,7 @@ class Database:
         with self.engine.begin() as connection:
             columns = {column["name"] for column in inspect(connection).get_columns("tasks")}
             if "execution_mode" not in columns:
-                connection.exec_driver_sql("ALTER TABLE tasks ADD COLUMN execution_mode VARCHAR(16) NOT NULL DEFAULT 'terminal'")
+                connection.exec_driver_sql("ALTER TABLE tasks ADD COLUMN execution_mode VARCHAR(16) NOT NULL DEFAULT 'headless'")
 
     def _upgrade_agent_sessions_headless_pid(self) -> None:
         """Add the headless supervisor's process id to agent sessions for existing local databases."""

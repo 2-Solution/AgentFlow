@@ -537,7 +537,7 @@ class WorkflowEngine:
                     max_review_iterations=self.config.workflow.max_review_iterations,
                     max_requirements_revisions=self.config.workflow.max_requirements_revisions,
                     agent_overrides=overrides,
-                    execution_mode=req.execution_mode or "terminal",
+                    execution_mode=req.execution_mode or "headless",
                 )
                 session.add(task)
                 session.flush()
@@ -3916,7 +3916,7 @@ class WorkflowEngine:
             "prUrl": task.pr_url, "prCreatedAt": _iso(task.pr_created_at), "mergedAt": _iso(task.merged_at),
             "prBaseBranch": task.pr_base_branch, "prSyncPaused": task.pr_sync_paused, "archivedAt": _iso(task.archived_at), "projectId": task.project_id,
             "questionMode": task.auto_answer or "ask",
-            "executionMode": task.execution_mode or "terminal",
+            "executionMode": task.execution_mode or "headless",
             "createdAt": _iso(task.created_at), "updatedAt": _iso(task.updated_at),
         }
 

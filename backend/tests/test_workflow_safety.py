@@ -52,7 +52,8 @@ def engine(tmp_path):
         task = Task(jira_key="TEST-1", repository_path=str(tmp_path), repository_root=str(tmp_path),
                     base_branch="main", branch_name="agent/TEST-1", worktree_path=str(tmp_path / "tree"),
                     zellij_session_name="agentflow-TEST-1", task_dir=str(tmp_path / "tasks" / "TEST-1"),
-                    current_sha=SHA, max_review_iterations=1)
+                    current_sha=SHA, max_review_iterations=1,
+                    execution_mode="terminal")  # headless launches have their own suite (test_headless)
         session.add(task)
         session.flush()
         for node in result.spec.nodes:
